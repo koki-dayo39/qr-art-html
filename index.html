@@ -149,7 +149,7 @@
           <select id="avoidMargin"><option value="0">0マス</option><option value="1" selected>1マス</option><option value="2">2マス</option><option value="3">3マス</option></select></div>
       </div>
       <label class="field">絵の大きさ <span class="val" id="artScaleV"></span></label>
-      <input id="artScale" type="range" min="20" max="200" value="100">
+      <input id="artScale" type="range" min="10" max="800" value="100">
       <div class="hint">③のパネルでドラッグすると移動、ピンチやホイールでも大きさを変えられるよ。</div>
     </div>
 
@@ -519,7 +519,7 @@
       used = map.some((x) => x > 0.05);
       draw();
     }
-    const setScale = (k) => { $('artScale').value = Math.max(20, Math.min(200, Math.round(k))); syncLabels(); };
+    const setScale = (k) => { $('artScale').value = Math.max(10, Math.min(800, Math.round(k))); syncLabels(); };
     cv.addEventListener('pointerdown', (e) => {
       cv.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, pos(e));
