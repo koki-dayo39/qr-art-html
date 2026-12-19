@@ -125,6 +125,8 @@
             </select></div>
           <div><label class="field" for="weight">太さ</label>
             <select id="weight"><option value="400">ふつう</option><option value="700" selected>太字</option><option value="900">極太</option></select></div>
+          <div><label class="field" for="lineHeight">行間</label>
+            <select id="lineHeight"><option value="0.9">せまい</option><option value="1.05" selected>ふつう</option><option value="1.25">広い</option></select></div>
         </div>
         <label class="field" for="textColor">文字の色 <span class="auto">（カラーのとき）</span></label>
         <input id="textColor" type="color" value="#d9480f">
@@ -134,6 +136,12 @@
         <input id="file" type="file" accept="image/*">
         <label class="field" for="fit">配置</label>
         <select id="fit"><option value="contain">全体を収める</option><option value="cover">はみ出してもいいので埋める</option></select>
+      </div>
+      <div class="row">
+        <div><label class="field" for="layout">配置</label>
+          <select id="layout"><option value="center" selected>四角を避けて真ん中に</option><option value="max">四角を避けてできるだけ大きく</option><option value="full">全面（四角とかぶってもOK）</option></select></div>
+        <div><label class="field" for="avoidMargin">四角とのすき間</label>
+          <select id="avoidMargin"><option value="0">0マス</option><option value="1" selected>1マス</option><option value="2">2マス</option><option value="3">3マス</option></select></div>
       </div>
       <label class="field">絵の大きさ <span class="val" id="artScaleV"></span></label>
       <input id="artScale" type="range" min="40" max="100" value="100">
@@ -296,20 +304,71 @@
   document.querySelectorAll('input,select,textarea').forEach((el) => el.addEventListener('input', syncLabels));
   syncLabels();
 
-  // ---------- 絵の元画像 (N×N RGBA)
+  // ---------- 配置: 角の大きい四角（ファインダー）を避けて、できるだけ大きく真ん中寄りに置く
+  // w,h: 絵の大きさ(px)、inkAt(u,v): 絵の (u,v)∈[0,1)² にインクがあるか
+  // 戻り値: { x, y, r }（モジュール単位の左上座標と、1pxあたりのモジュール数）
+  function placeArt(s, w, h, inkAt) {
+    const k = +$('artScale').value / 100;
+    const center = (r) => ({ x: (s - w * r) / 2, y: (s - h * r) / 2, r });
+    if ($('layout').value === 'full') return center(Math.min(s / w, s / h) * k);
+    const Z = 8 + +$('avoidMargin').value; // ファインダー7 + 区切り1 + 余白
+    const pts = [];
+    for (const [zx, zy] of [[0, 0], [s - Z, 0], [0, s - Z]])
+      for (let a = 0; a < Z; a += 0.5) for (let b = 0; b < Z; b += 0.5) pts.push([zx + a + 0.25, zy + b + 0.25]);
+    const clear = (x, y, r) => {
+      const ww = w * r, hh = h * r;
+      for (const [a, b] of pts) {
+        const u = (a - x) / ww, v = (b - y) / hh;
+        if (u >= 0 && u < 1 && v >= 0 && v < 1 && inkAt(u, v)) return false;
+      }
+      return true;
+    };
+    // 大きさ r で置ける場所のうち、一番真ん中に近いところ
+    const find = (r) => {
+      const ww = w * r, hh = h * r, cand = [];
+      for (let y = 0; y <= s - hh + 1e-9; y += 0.5) for (let x = 0; x <= s - ww + 1e-9; x += 0.5)
+        cand.push([x, y, (x + ww / 2 - s / 2) ** 2 + (y + hh / 2 - s / 2) ** 2]);
+      cand.sort((p, q) => p[2] - q[2]);
+      for (const [x, y] of cand) if (clear(x, y, r)) return { x, y, r };
+      return null;
+    };
+    const mode = $('layout').value; // 'center' = 真ん中に固定 / 'max' = できるだけ大きく
+    const findAt = mode === 'center' ? (r) => { const c = center(r); return clear(c.x, c.y, r) ? c : null; } : find;
+    let lo = 0, hi = Math.min(s / w, s / h), best = null;
+    for (let i = 0; i < 14; i++) {
+      const mid = (lo + hi) / 2, f = findAt(mid);
+      if (f) { lo = mid; best = f; } else hi = mid;
+    }
+    if (!best) return center(Math.min(s / w, s / h) * k * 0.5);
+    if (k < 1) return findAt(best.r * k) || best;
+    return best;
+  }
+
+  // ---------- 絵の元画像 (N×N RGBA, N = 3×モジュール数)
   function makeHi(N) {
+    const s = N / 3;
     const c = document.createElement('canvas'); c.width = c.height = N;
     const ctx = c.getContext('2d', { willReadFrequently: true });
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, N, N);
-    const k = +$('artScale').value / 100, box = N * k, off = (N - box) / 2;
+    // 絵を1枚のキャンバス src に用意して、インクのある範囲 (x0,y0,w,h) を求める
+    let src, x0 = 0, y0 = 0, w = 0, h = 0, isInk;
     if (state.src === 'image') {
       const img = state.image;
-      if (img) {
-        const r = $('fit').value === 'cover' ? Math.max(box / img.width, box / img.height) : Math.min(box / img.width, box / img.height);
-        const w = img.width * r, h = img.height * r;
+      if (!img) return ctx.getImageData(0, 0, N, N).data;
+      if ($('fit').value === 'cover') { // はみ出してもいいので埋める（配置オプションは使わない）
+        const k = +$('artScale').value / 100, box = N * k, off = (N - box) / 2;
+        const r = Math.max(box / img.width, box / img.height), iw = img.width * r, ih = img.height * r;
         ctx.save(); ctx.beginPath(); ctx.rect(off, off, box, box); ctx.clip();
-        ctx.drawImage(img, (N - w) / 2, (N - h) / 2, w, h); ctx.restore();
+        ctx.drawImage(img, (N - iw) / 2, (N - ih) / 2, iw, ih); ctx.restore();
+        return ctx.getImageData(0, 0, N, N).data;
       }
+      const lim = 512, sc = Math.min(1, lim / Math.max(img.width, img.height));
+      src = document.createElement('canvas');
+      src.width = Math.max(1, Math.round(img.width * sc)); src.height = Math.max(1, Math.round(img.height * sc));
+      src.getContext('2d').drawImage(img, 0, 0, src.width, src.height);
+      w = src.width; h = src.height;
+      // 白っぽくない or 透明でないところをインクとみなす
+      isInk = (d, o) => d[o + 3] > 8 && (d[o] < 245 || d[o + 1] < 245 || d[o + 2] < 245);
     } else {
       const text = state.src === 'emoji' ? $('emoji').value.trim() : $('text').value;
       const font = state.src === 'emoji'
@@ -317,27 +376,30 @@
         : $('font').value;
       const weight = state.src === 'emoji' ? 400 : $('weight').value;
       const lines = text.split('\n').filter((l) => l.length);
-      const F = 300;
-      const t = document.createElement('canvas');
-      const tc = t.getContext('2d', { willReadFrequently: true });
+      if (!lines.length) return ctx.getImageData(0, 0, N, N).data;
+      const F = 300, LH = +$('lineHeight').value;
+      src = document.createElement('canvas');
+      const tc = src.getContext('2d', { willReadFrequently: true });
       tc.font = `${weight} ${F}px ${font}`;
       const tw = Math.max(1, ...lines.map((l) => tc.measureText(l).width));
-      t.width = Math.ceil(tw + F); t.height = Math.ceil(lines.length * F * 1.25 + F);
+      src.width = Math.ceil(tw + F); src.height = Math.ceil(lines.length * F * LH + F);
       tc.font = `${weight} ${F}px ${font}`;
       tc.textAlign = 'center'; tc.textBaseline = 'middle';
       tc.fillStyle = state.src === 'text' && style() === 'color' ? $('textColor').value : '#000';
-      lines.forEach((l, i) => tc.fillText(l, t.width / 2, F / 2 + (i + 0.5) * F * 1.25));
-      // 実際にインクが乗った範囲で切り抜き
-      const d = tc.getImageData(0, 0, t.width, t.height).data;
-      let x0 = t.width, y0 = t.height, x1 = -1, y1 = -1;
-      for (let y = 0; y < t.height; y++) for (let x = 0; x < t.width; x++) if (d[(y * t.width + x) * 4 + 3] > 8) {
-        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-      }
-      if (x1 >= 0) {
-        const w = x1 - x0 + 1, h = y1 - y0 + 1, r = Math.min(box / w, box / h);
-        ctx.drawImage(t, x0, y0, w, h, (N - w * r) / 2, (N - h * r) / 2, w * r, h * r);
-      }
+      lines.forEach((l, i) => tc.fillText(l, src.width / 2, F / 2 + (i + 0.5) * F * LH));
+      isInk = (d, o) => d[o + 3] > 8;
     }
+    // インクのある範囲で切り抜き
+    const sd = src.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, src.width, src.height).data;
+    let x1 = -1, y1 = -1; x0 = src.width; y0 = src.height;
+    for (let y = 0; y < src.height; y++) for (let x = 0; x < src.width; x++) if (isInk(sd, (y * src.width + x) * 4)) {
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    if (x1 < 0) return ctx.getImageData(0, 0, N, N).data;
+    w = x1 - x0 + 1; h = y1 - y0 + 1;
+    const inkAt = (u, v) => isInk(sd, ((y0 + Math.floor(v * h)) * src.width + x0 + Math.floor(u * w)) * 4);
+    const pl = placeArt(s, w, h, inkAt);
+    ctx.drawImage(src, x0, y0, w, h, pl.x * 3, pl.y * 3, w * pl.r * 3, h * pl.r * 3);
     return ctx.getImageData(0, 0, N, N).data;
   }
 
