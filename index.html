@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QRアート ジェネレータ</title>
+<link rel="icon" href="data:,">
+<meta name="description" content="QRコードの模様で文字・絵文字・画像を描く。ちゃんと読み取れるQRアートをブラウザだけで生成。">
+<style>
+  :root {
+    --bg: #f6f5f2; --card: #fff; --ink: #1d1d1f; --sub: #6b6b70; --line: #e4e2dc;
+    --accent: #e8590c; --accent-soft: #fff1e8; --ok: #2b8a3e; --ng: #c92a2a;
+    --r: 14px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
+    line-height: 1.5;
+  }
+  header { padding: 20px 20px 6px; max-width: 1100px; margin: 0 auto; }
+  header h1 { margin: 0; font-size: 22px; letter-spacing: .02em; }
+  header p { margin: 4px 0 0; color: var(--sub); font-size: 14px; }
+  main {
+    max-width: 1100px; margin: 0 auto; padding: 12px 16px 40px;
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start;
+  }
+  @media (max-width: 820px) { main { grid-template-columns: 1fr; } .preview { position: static !important; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; }
+  .card + .card { margin-top: 12px; }
+  h2 { font-size: 13px; color: var(--sub); font-weight: 600; margin: 0 0 10px; letter-spacing: .04em; }
+  label.field { display: block; margin: 12px 0 4px; font-size: 14px; font-weight: 600; }
+  .hint { color: var(--sub); font-size: 12px; margin-top: 4px; }
+  input[type=text], textarea, select, input[type=number] {
+    width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink);
+  }
+  textarea { resize: vertical; min-height: 44px; }
+  input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+  .seg { display: flex; gap: 6px; background: var(--bg); padding: 4px; border-radius: 12px; }
+  .seg button {
+    flex: 1; border: 0; background: transparent; padding: 9px 4px; border-radius: 9px; font: inherit; font-size: 14px; color: var(--sub); cursor: pointer;
+  }
+  .seg button.on { background: #fff; color: var(--ink); font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .pane { display: none; } .pane.on { display: block; }
+  .emoji-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .emoji-row button { font-size: 22px; border: 1px solid var(--line); background: #fff; border-radius: 10px; width: 44px; height: 44px; cursor: pointer; }
+  .styles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .styles label { border: 1.5px solid var(--line); border-radius: 12px; padding: 10px; cursor: pointer; font-size: 13px; }
+  .styles input { display: none; }
+  .styles label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+  .styles b { display: block; font-size: 14px; margin-bottom: 2px; }
+  .balance { margin-top: 6px; }
+  .balance .ends { display: flex; justify-content: space-between; font-size: 12px; color: var(--sub); }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .row { display: flex; gap: 10px; align-items: center; }
+  .row > * { flex: 1; }
+  .btns { display: flex; gap: 8px; margin-top: 14px; }
+  .btn {
+    border: 0; border-radius: 12px; padding: 13px 16px; font: inherit; font-weight: 700; cursor: pointer; font-size: 15px;
+  }
+  .btn.main { background: var(--accent); color: #fff; flex: 2; }
+  .btn.sub { background: var(--bg); color: var(--ink); flex: 1; border: 1px solid var(--line); }
+  .btn:disabled { opacity: .5; cursor: wait; }
+  details { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+  summary { cursor: pointer; font-weight: 700; font-size: 14px; padding: 4px 0; }
+  .adv { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  @media (max-width: 480px) { .adv { grid-template-columns: 1fr; } .styles { grid-template-columns: 1fr; } }
+  .adv .full { grid-column: 1 / -1; }
+  .auto { font-weight: 400; font-size: 12px; color: var(--sub); margin-left: 6px; }
+  .val { font-variant-numeric: tabular-nums; color: var(--accent); font-weight: 700; margin-left: 4px; }
+  .preview { position: sticky; top: 12px; }
+  .canvas-wrap {
+    background: repeating-conic-gradient(#f1f0ec 0 25%, #fff 0 50%) 0 0 / 20px 20px;
+    border-radius: 12px; display: flex; align-items: center; justify-content: center; aspect-ratio: 1; overflow: hidden;
+  }
+  canvas#out { width: 100%; height: auto; image-rendering: pixelated; display: none; }
+  .placeholder { color: var(--sub); font-size: 14px; text-align: center; padding: 20px; }
+  .status { margin-top: 12px; font-size: 14px; }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; }
+  .badge.ok { background: #ebfbee; color: var(--ok); } .badge.ng { background: #fff5f5; color: var(--ng); } .badge.wait { background: var(--bg); color: var(--sub); }
+  .info { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 13px; color: var(--sub); margin-top: 8px; }
+  .info b { color: var(--ink); font-weight: 600; }
+  pre#log { background: var(--bg); border-radius: 10px; padding: 10px; font-size: 12px; max-height: 160px; overflow: auto; white-space: pre-wrap; margin: 8px 0 0; }
+  .warn { color: var(--ng); font-size: 12px; margin-top: 4px; }
+  footer { max-width: 1100px; margin: 0 auto; padding: 0 20px 30px; color: var(--sub); font-size: 12px; }
+  footer a { color: inherit; }
+</style>
+</head>
+<body>
+<header>
+  <h1>QRアート ジェネレータ</h1>
+  <p>QRコードの模様で、文字・絵文字・画像を描く。ちゃんと読み取れるか自動でテストしてから出力するよ。</p>
+</header>
+
+<main>
+  <section>
+    <div class="card">
+      <h2>① 中身</h2>
+      <input id="data" type="text" value="https://example.com/" autocomplete="off" spellcheck="false">
+      <div class="hint"><span id="dataInfo"></span> 短いほど絵がきれい＆読み取りやすくなるよ。</div>
+    </div>
+
+    <div class="card">
+      <h2>② 描くもの</h2>
+      <div class="seg" id="srcSeg">
+        <button data-src="emoji" class="on">絵文字</button>
+        <button data-src="text">文字</button>
+        <button data-src="image">画像</button>
+      </div>
+      <div class="pane on" data-pane="emoji">
+        <label class="field" for="emoji">絵文字</label>
+        <input id="emoji" type="text" value="😺">
+        <div class="emoji-row" id="emojiRow"></div>
+      </div>
+      <div class="pane" data-pane="text">
+        <label class="field" for="text">文字（改行OK）</label>
+        <textarea id="text" rows="2">猫</textarea>
+        <div class="row">
+          <div><label class="field" for="font">フォント</label>
+            <select id="font">
+              <option value='"Hiragino Sans","Noto Sans JP","Noto Sans CJK JP",sans-serif'>ゴシック</option>
+              <option value='"Hiragino Mincho ProN","Noto Serif JP","Noto Serif CJK JP",serif'>明朝</option>
+              <option value='"Hiragino Maru Gothic ProN","M PLUS Rounded 1c",sans-serif'>丸ゴシック</option>
+              <option value='ui-monospace,monospace'>等幅</option>
+            </select></div>
+          <div><label class="field" for="weight">太さ</label>
+            <select id="weight"><option value="400">ふつう</option><option value="700" selected>太字</option><option value="900">極太</option></select></div>
+        </div>
+        <label class="field" for="textColor">文字の色 <span class="auto">（カラーのとき）</span></label>
+        <input id="textColor" type="color" value="#d9480f">
+      </div>
+      <div class="pane" data-pane="image">
+        <label class="field" for="file">画像ファイル</label>
+        <input id="file" type="file" accept="image/*">
+        <label class="field" for="fit">配置</label>
+        <select id="fit"><option value="contain">全体を収める</option><option value="cover">はみ出してもいいので埋める</option></select>
+      </div>
+      <label class="field">絵の大きさ <span class="val" id="artScaleV"></span></label>
+      <input id="artScale" type="range" min="40" max="100" value="100">
+    </div>
+
+    <div class="card">
+      <h2>③ スタイル</h2>
+      <div class="styles">
+        <label><input type="radio" name="style" value="color" checked><b>カラー</b>ハーフトーン。色付きで一番きれい（おすすめ）</label>
+        <label><input type="radio" name="style" value="bw"><b>白黒</b>ハーフトーン。なめらかな白黒</label>
+        <label><input type="radio" name="style" value="plain"><b>ドット</b>普通のQRっぽい四角だけ</label>
+      </div>
+      <div class="balance">
+        <label class="field">読み取りやすさ ⇔ 見やすさ <span class="val" id="balanceV"></span></label>
+        <input id="balance" type="range" min="1" max="5" step="1" value="3">
+        <div class="ends"><span>← 読み取りやすい</span><span>きれい →</span></div>
+        <div class="hint" id="balanceHint"></div>
+      </div>
+
+      <details id="advanced">
+        <summary>詳細設定</summary>
+        <div class="adv">
+          <div><label class="field" for="version">version（大きさ）</label>
+            <select id="version"><option value="">自動</option></select>
+            <div class="hint">小さいほど読み取りやすく、大きいほど細かく描ける</div></div>
+          <div><label class="field" for="ecl">誤り訂正レベル</label>
+            <select id="ecl"><option value="L" selected>L（7%・絵が一番描ける）</option><option value="M">M（15%）</option><option value="Q">Q（25%）</option><option value="H">H（30%・頑丈）</option></select></div>
+          <div><label class="field" for="mask">マスク</label>
+            <select id="mask"><option value="">自動（一番きれいなもの）</option></select></div>
+          <div><label class="field" for="priority">どこを優先して描くか</label>
+            <select id="priority"><option value="edge">輪郭を優先</option><option value="contrast">濃淡の変化を優先（本家QArt風）</option><option value="random">ランダム</option></select></div>
+
+          <div class="full"><label class="field">誤り訂正を絵に使う量 <span class="val" id="budgetV"></span>
+            <span class="auto"><input type="checkbox" id="budgetAuto" checked> 自動</span></label>
+            <input id="budget" type="range" min="0" max="100" value="0">
+            <div class="hint">増やすと絵に合うけど、カメラの読み取りミスに使える余裕が減る</div></div>
+
+          <div><label class="field">真ん中の点の大きさ <span class="val" id="centerV"></span>
+            <span class="auto"><input type="checkbox" id="centerAuto" checked> 自動</span></label>
+            <input id="center" type="range" min="25" max="100" value="45"></div>
+          <div><label class="field">濃さの余裕 <span class="val" id="marginV"></span>
+            <span class="auto"><input type="checkbox" id="marginAuto" checked> 自動</span></label>
+            <input id="margin" type="range" min="0" max="45" value="25"></div>
+
+          <div class="full"><label class="field">明るさ制限（カラー） <span class="val" id="lumV"></span>
+            <span class="auto"><input type="checkbox" id="lumAuto" checked> 自動</span></label>
+            <div class="row"><input id="darkMax" type="range" min="0" max="127" value="95"><input id="lightMin" type="range" min="128" max="255" value="175"></div>
+            <div class="hint">黒マスのまわりの色はこの明るさ以下、白マスのまわりはこの明るさ以上にする</div></div>
+
+          <div><label class="field">白黒の境目（しきい値） <span class="val" id="thresholdV"></span></label>
+            <input id="threshold" type="range" min="40" max="220" value="128"></div>
+          <div><label class="field">&nbsp;</label>
+            <label class="hint"><input type="checkbox" id="invert"> 白黒反転（白黒・ドットのとき）</label></div>
+
+          <div><label class="field" for="fg">濃い色</label><input id="fg" type="color" value="#000000"></div>
+          <div><label class="field" for="bg">薄い色</label><input id="bg" type="color" value="#ffffff">
+            <div class="warn" id="colorWarn"></div></div>
+
+          <div><label class="field" for="scale">1マスの大きさ</label>
+            <select id="scale"><option value="6">6px</option><option value="9">9px</option><option value="12" selected>12px</option><option value="18">18px</option><option value="24">24px</option><option value="30">30px</option></select></div>
+          <div><label class="field" for="quiet">外側の余白</label>
+            <select id="quiet"><option value="2">2マス</option><option value="4" selected>4マス（規格）</option><option value="6">6マス</option><option value="8">8マス</option></select></div>
+
+          <div><label class="field" for="robust">読み取りテスト</label>
+            <select id="robust"><option value="full" selected>しっかり（縮小・ボケ・低コントラスト）</option><option value="basic">かんたん</option><option value="off">しない</option></select></div>
+          <div><label class="field" for="seed">乱数シード</label>
+            <input id="seed" type="number" value="1" min="1"></div>
+        </div>
+      </details>
+
+      <div class="btns">
+        <button class="btn main" id="go">生成する</button>
+        <button class="btn sub" id="again" title="乱数を変えてもう一回">別パターン</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="preview">
+    <div class="card">
+      <h2>プレビュー</h2>
+      <div class="canvas-wrap"><canvas id="out"></canvas><div class="placeholder" id="ph">「生成する」を押してね</div></div>
+      <div class="status" id="status"></div>
+      <div class="info" id="info"></div>
+      <div class="btns">
+        <button class="btn main" id="dl" disabled>PNGで保存</button>
+      </div>
+      <details><summary>ログ</summary><pre id="log"></pre></details>
+    </div>
+  </section>
+</main>
+
+<footer>
+  仕組み: 本文の後ろの自由ビットと誤り訂正符号の線形性を使ってモジュールを絵に合わせる（QArt方式）＋ハーフトーン。
+  ブラウザの中だけで動くので、入力したURLや画像はどこにも送信されないよ。
+  読み取りテストは <a href="https://github.com/cozmo/jsQR">jsQR</a> を使ってるけど、スマホのカメラアプリとは結果が違うこともあるから、使う前に実機で確認してね。
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+<script src="qrart.js"></script>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const state = { src: 'emoji', image: null, busy: false };
+
+  // ---------- 初期化
+  for (let v = 1; v <= 40; v++) $('version').add(new Option(`${v}（${v * 4 + 17}×${v * 4 + 17}）`, v));
+  for (let m = 0; m < 8; m++) $('mask').add(new Option(`マスク ${m}`, m));
+  for (const e of ['😺', '🍣', '🔥', '🌸', '❤️', '⭐', '🍙', '🐶', '🎂', '👻', '🍀', '🌙']) {
+    const b = document.createElement('button'); b.textContent = e; b.type = 'button';
+    b.onclick = () => { $('emoji').value = e; };
+    $('emojiRow').append(b);
+  }
+  $('srcSeg').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button'); if (!b) return;
+    state.src = b.dataset.src;
+    for (const x of $('srcSeg').children) x.classList.toggle('on', x === b);
+    for (const p of document.querySelectorAll('.pane')) p.classList.toggle('on', p.dataset.pane === state.src);
+  });
+  $('file').addEventListener('change', () => {
+    const f = $('file').files[0]; if (!f) return;
+    const img = new Image();
+    img.onload = () => { state.image = img; };
+    img.src = URL.createObjectURL(f);
+  });
+
+  const BAL_TEXT = {
+    1: '読み取り最優先。小さいversionで点も大きめ。絵はかなりザラザラ',
+    2: '読み取り重視。ちょっとザラザラ',
+    3: 'バランス型（おすすめ）。画面のQRをレンズで読める実績あり',
+    4: '見た目重視。versionが上がるのでスマホによっては読みにくい',
+    5: '見た目最優先。きれいだけど読めないカメラも多いかも',
+  };
+  const lum = (hex) => { const n = parseInt(hex.slice(1), 16); return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255); };
+  const rgb = (hex) => { const n = parseInt(hex.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+  function style() { return document.querySelector('input[name=style]:checked').value; }
+
+  function syncLabels() {
+    const bytes = new TextEncoder().encode($('data').value).length;
+    $('dataInfo').textContent = `${bytes} バイト。`;
+    const b = +$('balance').value, B = QRArt.BALANCE[b];
+    $('balanceV').textContent = b;
+    $('balanceHint').textContent = BAL_TEXT[b];
+    $('artScaleV').textContent = $('artScale').value + '%';
+    const halftone = style() !== 'plain';
+    for (const [id, auto, def, fmt] of [
+      ['budget', 'budgetAuto', Math.round((halftone ? B.budget : B.budgetPlain) * 100), (v) => v + '%'],
+      ['center', 'centerAuto', Math.round(B.center * 100), (v) => v + '%'],
+      ['margin', 'marginAuto', Math.round(B.margin * 100), (v) => '±' + v + '%'],
+    ]) {
+      if ($(auto).checked) $(id).value = def;
+      $(id).disabled = $(auto).checked;
+      $(id + 'V').textContent = fmt($(id).value) + ($(auto).checked ? '（自動）' : '');
+    }
+    $('darkMax').disabled = $('lightMin').disabled = $('lumAuto').checked;
+    $('lumV').textContent = $('lumAuto').checked ? '自動（読めるまで強める）' : `${$('darkMax').value} / ${$('lightMin').value}`;
+    $('thresholdV').textContent = $('threshold').value;
+    const d = lum($('fg').value), l = lum($('bg').value);
+    $('colorWarn').textContent = l - d < 120 ? '濃い色と薄い色の明るさの差が小さいと読めなくなるよ' : (d > l ? '濃い色の方が明るいと読めないリーダーが多いよ' : '');
+  }
+  document.querySelectorAll('input,select,textarea').forEach((el) => el.addEventListener('input', syncLabels));
+  syncLabels();
+
+  // ---------- 絵の元画像 (N×N RGBA)
+  function makeHi(N) {
+    const c = document.createElement('canvas'); c.width = c.height = N;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, N, N);
+    const k = +$('artScale').value / 100, box = N * k, off = (N - box) / 2;
+    if (state.src === 'image') {
+      const img = state.image;
+      if (img) {
+        const r = $('fit').value === 'cover' ? Math.max(box / img.width, box / img.height) : Math.min(box / img.width, box / img.height);
+        const w = img.width * r, h = img.height * r;
+        ctx.save(); ctx.beginPath(); ctx.rect(off, off, box, box); ctx.clip();
+        ctx.drawImage(img, (N - w) / 2, (N - h) / 2, w, h); ctx.restore();
+      }
+    } else {
+      const text = state.src === 'emoji' ? $('emoji').value.trim() : $('text').value;
+      const font = state.src === 'emoji'
+        ? '"Noto Color Emoji","Apple Color Emoji","Segoe UI Emoji",sans-serif'
+        : $('font').value;
+      const weight = state.src === 'emoji' ? 400 : $('weight').value;
+      const lines = text.split('\n').filter((l) => l.length);
+      const F = 300;
+      const t = document.createElement('canvas');
+      const tc = t.getContext('2d', { willReadFrequently: true });
+      tc.font = `${weight} ${F}px ${font}`;
+      const tw = Math.max(1, ...lines.map((l) => tc.measureText(l).width));
+      t.width = Math.ceil(tw + F); t.height = Math.ceil(lines.length * F * 1.25 + F);
+      tc.font = `${weight} ${F}px ${font}`;
+      tc.textAlign = 'center'; tc.textBaseline = 'middle';
+      tc.fillStyle = state.src === 'text' && style() === 'color' ? $('textColor').value : '#000';
+      lines.forEach((l, i) => tc.fillText(l, t.width / 2, F / 2 + (i + 0.5) * F * 1.25));
+      // 実際にインクが乗った範囲で切り抜き
+      const d = tc.getImageData(0, 0, t.width, t.height).data;
+      let x0 = t.width, y0 = t.height, x1 = -1, y1 = -1;
+      for (let y = 0; y < t.height; y++) for (let x = 0; x < t.width; x++) if (d[(y * t.width + x) * 4 + 3] > 8) {
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      }
+      if (x1 >= 0) {
+        const w = x1 - x0 + 1, h = y1 - y0 + 1, r = Math.min(box / w, box / h);
+        ctx.drawImage(t, x0, y0, w, h, (N - w * r) / 2, (N - h * r) / 2, w * r, h * r);
+      }
+    }
+    return ctx.getImageData(0, 0, N, N).data;
+  }
+
+  // ---------- 生成
+  const decode = (rgba, w, h) => {
+    if (typeof jsQR === 'undefined') return null;
+    const r = jsQR(rgba, w, h, { inversionAttempts: 'attemptBoth' });
+    return r ? r.data : null;
+  };
+  async function run() {
+    if (state.busy) return;
+    if (state.src === 'image' && !state.image) { setStatus('ng', '画像を選んでね'); return; }
+    state.busy = true; $('go').disabled = $('again').disabled = true;
+    $('log').textContent = ''; setStatus('wait', '生成中…');
+    const log = (m) => { $('log').textContent += m + '\n'; $('log').scrollTop = 1e9; };
+    const st = style(), halftone = st !== 'plain';
+    let robust = $('robust').value;
+    if (typeof jsQR === 'undefined' && robust !== 'off') { log('※ jsQR を読み込めなかったので読み取りテストは省略'); robust = 'off'; }
+    try {
+      const res = await QRArt.generate({
+        data: $('data').value,
+        makeHi, style: st, balance: +$('balance').value,
+        version: $('version').value ? +$('version').value : null,
+        ecl: $('ecl').value,
+        mask: $('mask').value === '' ? null : +$('mask').value,
+        budget: $('budgetAuto').checked ? null : +$('budget').value / 100,
+        center: $('centerAuto').checked ? null : +$('center').value / 100,
+        margin: $('marginAuto').checked ? null : +$('margin').value / 100,
+        darkMax: $('lumAuto').checked ? null : +$('darkMax').value,
+        lightMin: $('lumAuto').checked ? null : +$('lightMin').value,
+        threshold: +$('threshold').value, invert: $('invert').checked,
+        priority: $('priority').value,
+        fg: st === 'color' ? undefined : rgb($('fg').value),
+        bg: st === 'color' ? undefined : rgb($('bg').value),
+        scale: +$('scale').value, quiet: +$('quiet').value,
+        seed: +$('seed').value || 1, robust, decode, log,
+      });
+      const c = $('out');
+      c.width = res.img.width; c.height = res.img.height;
+      c.getContext('2d').putImageData(new ImageData(res.img.data, res.img.width, res.img.height), 0, 0);
+      c.style.display = 'block'; $('ph').style.display = 'none';
+      $('dl').disabled = false;
+      if (window.innerWidth <= 820) c.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const i = res.info;
+      if (!res.check) setStatus('wait', '読み取りテストなし');
+      else if (res.check.ok) setStatus('ok', `読み取りテストOK（${res.check.passed.join('・')}）`);
+      else setStatus('ng', '読み取りテストに通る候補がなかった…「読み取りやすさ」寄りにするか、URLを短くしてみて');
+      const rows = [
+        ['大きさ', `version ${i.version}-${i.ecl}（${i.size}×${i.size}マス）`],
+        ['マスク', i.mask],
+        ['絵との一致率', (i.score * 100).toFixed(1) + '%'],
+        ['誤り訂正の上書き', `${i.forced} 符号語`],
+      ];
+      if (halftone) rows.push(['真ん中の点', `${Math.round(i.center * 100)}%（濃さの余裕 ±${Math.round(i.margin * 100)}%）`]);
+      if (st === 'color') rows.push(['明るさ制限', `${i.darkMax} / ${i.lightMin}`]);
+      $('info').innerHTML = rows.map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('');
+    } catch (e) {
+      console.error(e); setStatus('ng', 'エラー: ' + e.message); log(String(e.stack || e));
+    } finally {
+      state.busy = false; $('go').disabled = $('again').disabled = false;
+    }
+  }
+  function setStatus(kind, msg) { $('status').innerHTML = `<span class="badge ${kind}">${msg}</span>`; }
+  $('go').onclick = run;
+  $('again').onclick = () => { $('seed').value = (+$('seed').value || 1) + 1; run(); };
+  $('dl').onclick = () => {
+    $('out').toBlob((blob) => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = 'qr-art.png'; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }, 'image/png');
+  };
+  $('data').addEventListener('keydown', (e) => { if (e.key === 'Enter') run(); });
+})();
+</script>
+</body>
+</html>
