@@ -320,7 +320,8 @@
         tot += weight[p];
         if (grid[p] === target[p]) got += weight[p]; else miss++;
       }
-      return { grid, score: tot ? got / tot : 1, miss, forced, mask };
+      const cnt = target.reduce((a, t) => a + (t >= 0 ? 1 : 0), 0);
+      return { grid, score: tot ? got / tot : 1, plain: cnt ? 1 - miss / cnt : 1, miss, forced, mask };
     }
   }
 
@@ -345,7 +346,7 @@
       if (L.isf[p]) continue;
       const o = on(x, y);
       target[p] = (o ? 1 : 0) ^ (opts.invert ? 1 : 0);
-      if (opts.priority === 'random') { weight[p] = rng(); continue; }
+      if (opts.priority === 'random') { weight[p] = rng() + 0.01; continue; }
       if (opts.priority === 'contrast') { // 本家QArt風: 周囲の濃淡のばらつきが大きいところ優先
         let n = 0, sm = 0, sq = 0;
         for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
@@ -364,6 +365,8 @@
       const conf = Math.abs(ink[p] - 128) / 128;
       weight[p] = (edge ? W.edge : o ? W.ink : W.bg) * (0.5 + 0.5 * conf) + rng() * 0.05;
     }
+    // 優先エリア（なぞった場所）: 重みを (1 + 強さ×塗った濃さ) 倍にする
+    if (opts.boost) for (let p = 0; p < s * s; p++) if (target[p] >= 0) weight[p] *= opts.boost[p];
     return { target, weight };
   }
 
@@ -539,6 +542,17 @@
     const hi = opts.makeHi(s * 3);
     const rng = mulberry32(opts.seed || 1);
     const tOpts = { threshold: opts.threshold ?? 128, invert: opts.style === 'color' ? false : !!opts.invert, priority: opts.priority || 'edge' };
+    // priorityMap(u, v) → 0〜1（QRの範囲を 0〜1 にした座標で、なぞった濃さ）
+    let boosted = null;
+    if (opts.priorityMap) {
+      const k = opts.priorityStrength ?? 10;
+      tOpts.boost = new Float32Array(s * s).fill(1);
+      boosted = new Uint8Array(s * s);
+      for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
+        const v = opts.priorityMap((x + 0.5) / s, (y + 0.5) / s);
+        if (v > 0.05) { tOpts.boost[y * s + x] = 1 + k * v; boosted[y * s + x] = 1; }
+      }
+    }
     const { target, weight } = makeTarget(q.L, hi, tOpts, rng);
     const budget = opts.budget ?? (halftone ? bal.budget : bal.budgetPlain);
     const masks = opts.mask == null ? [0, 1, 2, 3, 4, 5, 6, 7] : [opts.mask];
@@ -549,6 +563,13 @@
       await sleep();
     }
     results.sort((a, b) => b.score - a.score);
+    // なぞった場所だけの一致率
+    const prioScore = (grid) => {
+      if (!boosted) return null;
+      let n = 0, ok = 0;
+      for (let p = 0; p < s * s; p++) if (boosted[p] && target[p] >= 0) { n++; if (grid[p] === target[p]) ok++; }
+      return n ? ok / n : null;
+    };
     const center = opts.center ?? bal.center, margin = opts.margin ?? bal.margin;
     const presets = opts.style === 'color'
       ? (opts.darkMax != null ? [[opts.darkMax, opts.lightMin]] : COLOR_PRESETS.slice(bal.presetStart))
@@ -558,7 +579,7 @@
     for (const r of results) {
       for (const [dm, lm] of presets) {
         const img = renderImage(r.grid, q.L, hi, opts.style, { ...rOpts, darkMax: dm, lightMin: lm });
-        const info = { version: q.ver, ecl, size: s, mask: r.mask, score: r.score, miss: r.miss, forced: r.forced, darkMax: dm, lightMin: lm, budget, center, margin };
+        const info = { version: q.ver, ecl, size: s, mask: r.mask, score: r.score, plain: r.plain, miss: r.miss, forced: r.forced, darkMax: dm, lightMin: lm, budget, center, margin, prioScore: prioScore(r.grid) };
         if (!fallback) fallback = { img, info, check: null };
         if (!opts.decode || opts.robust === 'off') return { img, info, check: null };
         const check = robustCheck(img, rOpts.scale, s, opts.decode, opts.data, opts.robust !== 'basic');
