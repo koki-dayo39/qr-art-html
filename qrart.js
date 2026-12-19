@@ -529,6 +529,11 @@
    */
   async function generate(opts) {
     const log = opts.log || (() => {});
+    // 途中で新しい生成が始まったら止める（リアルタイム更新用）
+    const tick = async () => {
+      await sleep();
+      if (opts.cancelled && opts.cancelled()) { const e = new Error('cancelled'); e.cancelled = true; throw e; }
+    };
     const bytes = new TextEncoder().encode(opts.data);
     const bal = BALANCE[opts.balance || 3];
     const ecl = opts.ecl || 'L';
@@ -538,7 +543,7 @@
       : chooseVersion(bytes, ecl, halftone ? bal.vStart : Math.max(bal.vStart, 6), 0.5);
     const s = q.L.size;
     log(`version ${q.ver}-${ecl}（${s}×${s}マス）自由ビット ${q.freeBits}`);
-    await sleep();
+    await tick();
     const hi = opts.makeHi(s * 3);
     const rng = mulberry32(opts.seed || 1);
     const tOpts = { threshold: opts.threshold ?? 128, invert: opts.style === 'color' ? false : !!opts.invert, priority: opts.priority || 'edge' };
@@ -560,7 +565,7 @@
     for (const m of masks) {
       results.push(q.render(target, weight, m, budget, mulberry32((opts.seed || 1) + m * 7919)));
       log(`マスク ${m}: 一致率 ${(results[results.length - 1].score * 100).toFixed(1)}%`);
-      await sleep();
+      await tick();
     }
     results.sort((a, b) => b.score - a.score);
     // なぞった場所だけの一致率
@@ -584,7 +589,7 @@
         if (!opts.decode || opts.robust === 'off') return { img, info, check: null };
         const check = robustCheck(img, rOpts.scale, s, opts.decode, opts.data, opts.robust !== 'basic');
         log(`マスク ${r.mask}${opts.style === 'color' ? ` 明るさ ${dm}/${lm}` : ''}: 読み取りテスト ${check.ok ? 'OK' : 'NG（' + check.failed.join(',') + '）'}`);
-        await sleep();
+        await tick();
         if (check.ok) return { img, info, check };
       }
     }

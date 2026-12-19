@@ -139,8 +139,8 @@
       <div class="pane" data-pane="image">
         <label class="field" for="file">画像ファイル</label>
         <input id="file" type="file" accept="image/*">
-        <label class="field" for="fit">配置</label>
-        <select id="fit"><option value="contain">全体を収める</option><option value="cover">はみ出してもいいので埋める</option></select>
+        <label class="field" for="fit">画像の切り抜き</label>
+        <select id="fit"><option value="contain">全体を見せる（縦長・横長だと余白ができる）</option><option value="cover">真ん中を正方形に切り抜く（はみ出しOK）</option></select>
       </div>
       <div class="row">
         <div><label class="field" for="layout">配置</label>
@@ -149,19 +149,26 @@
           <select id="avoidMargin"><option value="0">0マス</option><option value="1" selected>1マス</option><option value="2">2マス</option><option value="3">3マス</option></select></div>
       </div>
       <label class="field">絵の大きさ <span class="val" id="artScaleV"></span></label>
-      <input id="artScale" type="range" min="40" max="100" value="100">
+      <input id="artScale" type="range" min="20" max="200" value="100">
+      <div class="hint">③のパネルでドラッグすると移動、ピンチやホイールでも大きさを変えられるよ。</div>
     </div>
 
     <div class="card">
-      <h2>③ 優先したい場所（なくてもOK）</h2>
-      <div class="paint-wrap"><canvas id="paint" width="444" height="444"></canvas></div>
-      <div class="hint">目や顔みたいに、きれいに残したいところを指でなぞってね。合わせきれないノイズは、なぞってない場所に回るよ。暗い四角はQRの決まった模様の場所。</div>
-      <div class="tools">
-        <button type="button" id="penBtn" class="on">✏️ ペン</button>
-        <button type="button" id="eraseBtn">🧽 消しゴム</button>
-        <button type="button" id="clearBtn">全部消す</button>
-        <button type="button" id="refreshPaint">絵を更新</button>
+      <h2>③ 位置・大きさ・優先したい場所</h2>
+      <div class="tools" style="margin: 0 0 8px">
+        <span class="hint" style="align-self:center; margin:0">下絵：</span>
+        <button type="button" id="bgArt" class="on">絵</button>
+        <button type="button" id="bgQR">QR（最新）</button>
       </div>
+      <div class="paint-wrap"><canvas id="paint" width="444" height="444"></canvas></div>
+      <div class="tools">
+        <button type="button" id="moveBtn" class="on">✋ 移動</button>
+        <button type="button" id="penBtn">✏️ ペン</button>
+        <button type="button" id="eraseBtn">🧽 消しゴム</button>
+        <button type="button" id="clearBtn">ペンを全部消す</button>
+        <button type="button" id="resetPlace">位置・大きさを戻す</button>
+      </div>
+      <div class="hint">✋ 移動：ドラッグで動かす、ピンチ（PCはホイール）で拡大縮小。✏️ ペン：目や顔みたいに、きれいに残したいところをなぞると、合わせきれないノイズがなぞってない場所に回るよ。なぞった場所はQRの上の位置で覚えるから、絵を動かしたら塗り直してね。暗い四角はQRの決まった模様の場所。</div>
       <div class="row">
         <div><label class="field">ペンの太さ <span class="val" id="penSizeV"></span></label>
           <input id="penSize" type="range" min="2" max="20" value="7"></div>
@@ -235,6 +242,7 @@
         </div>
       </details>
 
+      <label class="hint" style="display:block; margin-top:14px"><input type="checkbox" id="live" checked> リアルタイムで更新（変えるたびに自動で作り直す）</label>
       <div class="btns">
         <button class="btn main" id="go">生成する</button>
         <button class="btn sub" id="again" title="乱数を変えてもう一回">別パターン</button>
@@ -286,7 +294,7 @@
   $('file').addEventListener('change', () => {
     const f = $('file').files[0]; if (!f) return;
     const img = new Image();
-    img.onload = () => { state.image = img; paint.refresh(); };
+    img.onload = () => { state.image = img; state.imageId = (state.imageId || 0) + 1; paint.refresh(); scheduleLive(); };
     img.src = URL.createObjectURL(f);
   });
 
@@ -330,12 +338,12 @@
 
   // ---------- 配置: 角の大きい四角（ファインダー）を避けて、できるだけ大きく真ん中寄りに置く
   // w,h: 絵の大きさ(px)、inkAt(u,v): 絵の (u,v)∈[0,1)² にインクがあるか
-  // 戻り値: { x, y, r }（モジュール単位の左上座標と、1pxあたりのモジュール数）
-  function placeArt(s, w, h, inkAt) {
-    const k = +$('artScale').value / 100;
+  // 戻り値: 自動で決めた基本の置き場所 { x, y, r }（モジュール単位の左上と、1pxあたりのモジュール数）
+  function placeBase(s, w, h, inkAt) {
     const center = (r) => ({ x: (s - w * r) / 2, y: (s - h * r) / 2, r });
-    if ($('layout').value === 'full') return center(Math.min(s / w, s / h) * k);
-    const Z = 8 + +$('avoidMargin').value; // ファインダー7 + 区切り1 + 余白
+    const mode = $('layout').value; // 'center' = 真ん中に固定 / 'max' = できるだけ大きく / 'full'
+    if (mode === 'full') return center(Math.min(s / w, s / h));
+    const Z = 8 + +$('avoidMargin').value; // ファインダー7 + 区切り1 + すき間
     const pts = [];
     for (const [zx, zy] of [[0, 0], [s - Z, 0], [0, s - Z]])
       for (let a = 0; a < Z; a += 0.5) for (let b = 0; b < Z; b += 0.5) pts.push([zx + a + 0.25, zy + b + 0.25]);
@@ -347,8 +355,7 @@
       }
       return true;
     };
-    // 大きさ r で置ける場所のうち、一番真ん中に近いところ
-    const find = (r) => {
+    const find = (r) => { // 大きさ r で置ける場所のうち、一番真ん中に近いところ
       const ww = w * r, hh = h * r, cand = [];
       for (let y = 0; y <= s - hh + 1e-9; y += 0.5) for (let x = 0; x <= s - ww + 1e-9; x += 0.5)
         cand.push([x, y, (x + ww / 2 - s / 2) ** 2 + (y + hh / 2 - s / 2) ** 2]);
@@ -356,41 +363,45 @@
       for (const [x, y] of cand) if (clear(x, y, r)) return { x, y, r };
       return null;
     };
-    const mode = $('layout').value; // 'center' = 真ん中に固定 / 'max' = できるだけ大きく
     const findAt = mode === 'center' ? (r) => { const c = center(r); return clear(c.x, c.y, r) ? c : null; } : find;
     let lo = 0, hi = Math.min(s / w, s / h), best = null;
     for (let i = 0; i < 14; i++) {
       const mid = (lo + hi) / 2, f = findAt(mid);
       if (f) { lo = mid; best = f; } else hi = mid;
     }
-    if (!best) return center(Math.min(s / w, s / h) * k * 0.5);
-    if (k < 1) return findAt(best.r * k) || best;
-    return best;
+    return best || center(Math.min(s / w, s / h) * 0.5);
   }
 
-  // ---------- 絵の元画像 (N×N RGBA, N = 3×モジュール数)
-  function makeHi(N) {
-    const s = N / 3;
-    const c = document.createElement('canvas'); c.width = c.height = N;
-    const ctx = c.getContext('2d', { willReadFrequently: true });
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, N, N);
-    // 絵を1枚のキャンバス src に用意して、インクのある範囲 (x0,y0,w,h) を求める
-    let src, x0 = 0, y0 = 0, w = 0, h = 0, isInk;
+  // ---------- 絵の位置とサイズ（自分で動かしたぶん）
+  const place = { dx: 0, dy: 0 }; // QRの幅に対する割合
+  function applyUser(base, s, w, h) {
+    const k = +$('artScale').value / 100, r = base.r * k;
+    const cx = base.x + (w * base.r) / 2 + place.dx * s, cy = base.y + (h * base.r) / 2 + place.dy * s;
+    return { x: cx - (w * r) / 2, y: cy - (h * r) / 2, r };
+  }
+
+  // ---------- 絵の素材（切り抜き済み）と、自動の置き場所をキャッシュ
+  let artCache = { key: null };
+  function prepareArt(s) {
+    const key = JSON.stringify([state.src, state.imageId, $('emoji').value, $('text').value, $('font').value, $('weight').value,
+      $('lineHeight').value, style(), $('textColor').value, $('fit').value, $('layout').value, $('avoidMargin').value, s]);
+    if (artCache.key === key) return artCache;
+    let src, isInk, trim = true;
     if (state.src === 'image') {
       const img = state.image;
-      if (!img) return ctx.getImageData(0, 0, N, N).data;
-      if ($('fit').value === 'cover') { // はみ出してもいいので埋める（配置オプションは使わない）
-        const k = +$('artScale').value / 100, box = N * k, off = (N - box) / 2;
-        const r = Math.max(box / img.width, box / img.height), iw = img.width * r, ih = img.height * r;
-        ctx.save(); ctx.beginPath(); ctx.rect(off, off, box, box); ctx.clip();
-        ctx.drawImage(img, (N - iw) / 2, (N - ih) / 2, iw, ih); ctx.restore();
-        return ctx.getImageData(0, 0, N, N).data;
+      if (!img) return (artCache = { key, empty: true });
+      const lim = 512;
+      if ($('fit').value === 'cover') { // 真ん中を正方形に切り抜く（はみ出しOK）
+        const sq = Math.min(img.width, img.height), n = Math.min(lim, sq);
+        src = document.createElement('canvas'); src.width = src.height = n;
+        src.getContext('2d').drawImage(img, (img.width - sq) / 2, (img.height - sq) / 2, sq, sq, 0, 0, n, n);
+        trim = false;
+      } else {
+        const sc = Math.min(1, lim / Math.max(img.width, img.height));
+        src = document.createElement('canvas');
+        src.width = Math.max(1, Math.round(img.width * sc)); src.height = Math.max(1, Math.round(img.height * sc));
+        src.getContext('2d').drawImage(img, 0, 0, src.width, src.height);
       }
-      const lim = 512, sc = Math.min(1, lim / Math.max(img.width, img.height));
-      src = document.createElement('canvas');
-      src.width = Math.max(1, Math.round(img.width * sc)); src.height = Math.max(1, Math.round(img.height * sc));
-      src.getContext('2d').drawImage(img, 0, 0, src.width, src.height);
-      w = src.width; h = src.height;
       // 白っぽくない or 透明でないところをインクとみなす
       isInk = (d, o) => d[o + 3] > 8 && (d[o] < 245 || d[o + 1] < 245 || d[o + 2] < 245);
     } else {
@@ -400,7 +411,7 @@
         : $('font').value;
       const weight = state.src === 'emoji' ? 400 : $('weight').value;
       const lines = text.split('\n').filter((l) => l.length);
-      if (!lines.length) return ctx.getImageData(0, 0, N, N).data;
+      if (!lines.length) return (artCache = { key, empty: true });
       const F = 300, LH = +$('lineHeight').value;
       src = document.createElement('canvas');
       const tc = src.getContext('2d', { willReadFrequently: true });
@@ -413,39 +424,57 @@
       lines.forEach((l, i) => tc.fillText(l, src.width / 2, F / 2 + (i + 0.5) * F * LH));
       isInk = (d, o) => d[o + 3] > 8;
     }
-    // インクのある範囲で切り抜き
     const sd = src.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, src.width, src.height).data;
-    let x1 = -1, y1 = -1; x0 = src.width; y0 = src.height;
-    for (let y = 0; y < src.height; y++) for (let x = 0; x < src.width; x++) if (isInk(sd, (y * src.width + x) * 4)) {
-      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    let x0 = 0, y0 = 0, x1 = src.width - 1, y1 = src.height - 1;
+    if (trim) { // インクのある範囲で切り抜き
+      x0 = src.width; y0 = src.height; x1 = -1; y1 = -1;
+      for (let y = 0; y < src.height; y++) for (let x = 0; x < src.width; x++) if (isInk(sd, (y * src.width + x) * 4)) {
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      }
+      if (x1 < 0) return (artCache = { key, empty: true });
     }
-    if (x1 < 0) return ctx.getImageData(0, 0, N, N).data;
-    w = x1 - x0 + 1; h = y1 - y0 + 1;
+    const w = x1 - x0 + 1, h = y1 - y0 + 1;
     const inkAt = (u, v) => isInk(sd, ((y0 + Math.floor(v * h)) * src.width + x0 + Math.floor(u * w)) * 4);
-    const pl = placeArt(s, w, h, inkAt);
-    ctx.drawImage(src, x0, y0, w, h, pl.x * 3, pl.y * 3, w * pl.r * 3, h * pl.r * 3);
+    return (artCache = { key, src, x0, y0, w, h, base: placeBase(s, w, h, inkAt) });
+  }
+
+  // ---------- 絵の元画像 (N×N RGBA, N = 3×モジュール数)
+  function makeHi(N) {
+    const s = N / 3;
+    const c = document.createElement('canvas'); c.width = c.height = N;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, N, N);
+    const a = prepareArt(s);
+    if (!a.empty) {
+      const pl = applyUser(a.base, s, a.w, a.h);
+      ctx.drawImage(a.src, a.x0, a.y0, a.w, a.h, pl.x * 3, pl.y * 3, a.w * pl.r * 3, a.h * pl.r * 3);
+    }
     return ctx.getImageData(0, 0, N, N).data;
   }
 
-  // ---------- 優先したい場所のペイント
+  // ---------- 編集パネル（移動・拡大縮小・優先したい場所のペイント）
   const paint = (() => {
     const PM = 128, map = new Float32Array(PM * PM);
     const cv = $('paint'), cx = cv.getContext('2d');
     const ov = document.createElement('canvas'); ov.width = ov.height = PM;
     const ox = ov.getContext('2d'), od = ox.createImageData(PM, PM);
-    let bg = null, size = 37, erase = false, used = false, last = null;
+    let art = null, qr = null, size = 37, tool = 'move', bgMode = 'art', used = false, last = null, dragging = false;
+    const pointers = new Map();
+    let gesture = null;
     function draw() {
       const W = cv.width;
       cx.fillStyle = '#fff'; cx.fillRect(0, 0, W, W);
       cx.imageSmoothingEnabled = false;
-      if (bg) cx.drawImage(bg, 0, 0, W, W);
+      if (bgMode === 'qr' && qr) {
+        cx.drawImage(qr, 0, 0, W, W);
+        if (dragging && art) { cx.globalAlpha = 0.55; cx.drawImage(art, 0, 0, W, W); cx.globalAlpha = 1; }
+      } else if (art) cx.drawImage(art, 0, 0, W, W);
       // QRの決まった模様（角の大きい四角）の場所
       const f = (7 / size) * W;
       cx.fillStyle = 'rgba(0,0,0,.28)';
-      for (const [x, y] of [[0, 0], [W - f, 0], [0, W - f]]) cx.fillRect(x, y, f, f);
+      if (bgMode !== 'qr' || !qr) for (const [x, y] of [[0, 0], [W - f, 0], [0, W - f]]) cx.fillRect(x, y, f, f);
       for (let i = 0; i < PM * PM; i++) {
-        const v = map[i];
-        od.data[i * 4] = 232; od.data[i * 4 + 1] = 89; od.data[i * 4 + 2] = 12; od.data[i * 4 + 3] = v * 150;
+        od.data[i * 4] = 232; od.data[i * 4 + 1] = 89; od.data[i * 4 + 2] = 12; od.data[i * 4 + 3] = map[i] * 150;
       }
       ox.putImageData(od, 0, 0);
       cx.imageSmoothingEnabled = true;
@@ -457,9 +486,17 @@
         const N = size * 3, d = makeHi(N), c = document.createElement('canvas');
         c.width = c.height = N;
         c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(d), N, N), 0, 0);
-        bg = c;
+        art = c;
       } catch (e) { console.error(e); }
       draw();
+    }
+    function setQR(img, info) { // 生成したQRの、余白を除いた部分を下絵用に取っておく
+      const full = document.createElement('canvas'); full.width = img.width; full.height = img.height;
+      full.getContext('2d').putImageData(new ImageData(img.data, img.width, img.height), 0, 0);
+      const sc = img.width / (info.size + 2 * info.quiet), q = info.quiet * sc, n = info.size * sc;
+      const c = document.createElement('canvas'); c.width = c.height = Math.round(n);
+      c.getContext('2d').drawImage(full, q, q, n, n, 0, 0, c.width, c.height);
+      qr = c; size = info.size; draw();
     }
     function dab(u, v) {
       const r = (+$('penSize').value / 100) * PM, cxp = u * PM, cyp = v * PM;
@@ -468,13 +505,13 @@
           const d = Math.hypot(x + 0.5 - cxp, y + 0.5 - cyp) / r;
           if (d >= 1) continue;
           const i = y * PM + x, a = Math.min(1, (1 - d) * 1.6);
-          map[i] = erase ? map[i] * (1 - a) : Math.max(map[i], a);
+          map[i] = tool === 'erase' ? map[i] * (1 - a) : Math.max(map[i], a);
         }
     }
     function pos(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; }
     function stroke(e) {
       const [u, v] = pos(e);
-      if (last) { // 前の点との間も塗る
+      if (last) {
         const n = Math.ceil(Math.hypot(u - last[0], v - last[1]) * PM / 2) + 1;
         for (let i = 1; i <= n; i++) dab(last[0] + (u - last[0]) * i / n, last[1] + (v - last[1]) * i / n);
       } else dab(u, v);
@@ -482,27 +519,84 @@
       used = map.some((x) => x > 0.05);
       draw();
     }
-    cv.addEventListener('pointerdown', (e) => { cv.setPointerCapture(e.pointerId); last = null; stroke(e); });
-    cv.addEventListener('pointermove', (e) => { if (cv.hasPointerCapture(e.pointerId)) stroke(e); });
-    cv.addEventListener('pointerup', () => { last = null; });
-    $('penBtn').onclick = () => { erase = false; $('penBtn').classList.add('on'); $('eraseBtn').classList.remove('on'); };
-    $('eraseBtn').onclick = () => { erase = true; $('eraseBtn').classList.add('on'); $('penBtn').classList.remove('on'); };
-    $('clearBtn').onclick = () => { map.fill(0); used = false; draw(); };
-    $('refreshPaint').onclick = () => refresh();
+    const setScale = (k) => { $('artScale').value = Math.max(20, Math.min(200, Math.round(k))); syncLabels(); };
+    cv.addEventListener('pointerdown', (e) => {
+      cv.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, pos(e));
+      if (tool === 'move' || pointers.size === 2) {
+        dragging = true;
+        const pts = [...pointers.values()];
+        gesture = {
+          dx: place.dx, dy: place.dy, k: +$('artScale').value,
+          c: pts.reduce((a, p) => [a[0] + p[0] / pts.length, a[1] + p[1] / pts.length], [0, 0]),
+          dist: pts.length === 2 ? Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]) : 0,
+        };
+      } else { last = null; stroke(e); }
+    });
+    cv.addEventListener('pointermove', (e) => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, pos(e));
+      if (gesture) {
+        const pts = [...pointers.values()];
+        const c = pts.reduce((a, p) => [a[0] + p[0] / pts.length, a[1] + p[1] / pts.length], [0, 0]);
+        place.dx = gesture.dx + c[0] - gesture.c[0]; place.dy = gesture.dy + c[1] - gesture.c[1];
+        if (pts.length === 2 && gesture.dist > 0) setScale(gesture.k * Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]) / gesture.dist);
+        refresh();
+      } else if (tool !== 'move') stroke(e);
+    });
+    const end = (e) => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.delete(e.pointerId);
+      if (pointers.size === 0) {
+        const wasGesture = !!gesture;
+        gesture = null; last = null; dragging = false; draw();
+        if (wasGesture || tool !== 'move') scheduleLive();
+      } else if (gesture) { // 指が1本減ったら、残った指で続ける
+        const pts = [...pointers.values()];
+        gesture = { dx: place.dx, dy: place.dy, k: +$('artScale').value, c: pts[0], dist: 0 };
+      }
+    };
+    cv.addEventListener('pointerup', end);
+    cv.addEventListener('pointercancel', end);
+    cv.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      setScale(+$('artScale').value * Math.exp(-e.deltaY * 0.0015));
+      refresh(); scheduleLive();
+    }, { passive: false });
+    const toolBtns = { move: 'moveBtn', pen: 'penBtn', erase: 'eraseBtn' };
+    for (const [t, id] of Object.entries(toolBtns)) $(id).onclick = () => {
+      tool = t;
+      for (const [t2, id2] of Object.entries(toolBtns)) $(id2).classList.toggle('on', t2 === t);
+    };
+    for (const [m, id] of [['art', 'bgArt'], ['qr', 'bgQR']]) $(id).onclick = () => {
+      bgMode = m; $('bgArt').classList.toggle('on', m === 'art'); $('bgQR').classList.toggle('on', m === 'qr'); draw();
+    };
+    $('clearBtn').onclick = () => { map.fill(0); used = false; draw(); scheduleLive(); };
+    $('resetPlace').onclick = () => { place.dx = place.dy = 0; setScale(100); refresh(); scheduleLive(); };
     return {
-      refresh, used: () => used,
+      refresh, setQR, used: () => used,
       at: (u, v) => map[Math.min(PM - 1, Math.floor(v * PM)) * PM + Math.min(PM - 1, Math.floor(u * PM))],
     };
   })();
-  // 絵の設定が変わったら、少し待ってペイントの下絵を描き直す
-  let paintTimer = 0;
-  const schedulePaint = () => { clearTimeout(paintTimer); paintTimer = setTimeout(() => paint.refresh(), 400); };
-  for (const id of ['emoji', 'text', 'font', 'weight', 'lineHeight', 'textColor', 'fit', 'layout', 'avoidMargin', 'artScale', 'threshold'])
-    $(id).addEventListener('input', schedulePaint);
-  $('srcSeg').addEventListener('click', schedulePaint);
-  document.querySelectorAll('input[name=style]').forEach((el) => el.addEventListener('change', schedulePaint));
-  $('emojiRow').addEventListener('click', schedulePaint);
-  setTimeout(() => paint.refresh(37), 300);
+
+  // ---------- リアルタイム更新: 何か変えたら少し待って作り直す
+  let liveTimer = 0;
+  function scheduleLive() {
+    clearTimeout(liveTimer);
+    if (!$('live').checked) return;
+    liveTimer = setTimeout(() => run(true), 450);
+  }
+  document.querySelector('main > section').addEventListener('input', (e) => {
+    const id = e.target.id;
+    if (id === 'penSize' || id === 'file') return;
+    if (['emoji', 'text', 'font', 'weight', 'lineHeight', 'textColor', 'fit', 'layout', 'avoidMargin', 'artScale', 'threshold'].includes(id)) paint.refresh();
+    scheduleLive();
+  });
+  document.querySelectorAll('input[name=style]').forEach((el) => el.addEventListener('change', () => { paint.refresh(); scheduleLive(); }));
+  $('srcSeg').addEventListener('click', () => { paint.refresh(); scheduleLive(); });
+  $('emojiRow').addEventListener('click', () => { paint.refresh(); scheduleLive(); });
+  $('live').addEventListener('change', scheduleLive);
+  setTimeout(() => { paint.refresh(37); scheduleLive(); }, 300);
 
   // ---------- 生成
   const decode = (rgba, w, h) => {
@@ -510,11 +604,13 @@
     const r = jsQR(rgba, w, h, { inversionAttempts: 'attemptBoth' });
     return r ? r.data : null;
   };
-  async function run() {
-    if (state.busy) return;
+  let runId = 0, pending = false;
+  async function run(auto) {
+    const my = ++runId;
+    if (state.busy) { pending = true; return; } // 走っている生成は次の区切りで止まる
     if (state.src === 'image' && !state.image) { setStatus('ng', '画像を選んでね'); return; }
-    state.busy = true; $('go').disabled = $('again').disabled = true;
-    $('log').textContent = ''; setStatus('wait', '生成中…');
+    state.busy = true; $('go').disabled = $('again').disabled = !auto;
+    $('log').textContent = ''; setStatus('wait', auto ? '更新中…' : '生成中…');
     const log = (m) => { $('log').textContent += m + '\n'; $('log').scrollTop = 1e9; };
     const st = style(), halftone = st !== 'plain';
     let robust = $('robust').value;
@@ -539,13 +635,14 @@
         seed: +$('seed').value || 1, robust, decode, log,
         priorityMap: paint.used() ? paint.at : null,
         priorityStrength: +$('prioStrength').value,
+        cancelled: () => my !== runId,
       });
       const c = $('out');
       c.width = res.img.width; c.height = res.img.height;
       c.getContext('2d').putImageData(new ImageData(res.img.data, res.img.width, res.img.height), 0, 0);
       c.style.display = 'block'; $('ph').style.display = 'none';
       $('dl').disabled = false;
-      if (window.innerWidth <= 820) c.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (!auto && window.innerWidth <= 820) c.scrollIntoView({ behavior: 'smooth', block: 'center' });
       const i = res.info;
       if (!res.check) setStatus('wait', '読み取りテストなし');
       else if (res.check.ok) setStatus('ok', `読み取りテストOK（${res.check.passed.join('・')}）`);
@@ -560,16 +657,18 @@
       if (st === 'color') rows.push(['明るさ制限', `${i.darkMax} / ${i.lightMin}`]);
       if (i.prioScore != null) rows.push(['なぞった所の一致率', (i.prioScore * 100).toFixed(1) + '%']);
       paint.refresh(i.size);
+      paint.setQR(res.img, { size: i.size, quiet: +$('quiet').value });
       $('info').innerHTML = rows.map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('');
     } catch (e) {
-      console.error(e); setStatus('ng', 'エラー: ' + e.message); log(String(e.stack || e));
+      if (!e.cancelled) { console.error(e); setStatus('ng', 'エラー: ' + e.message); log(String(e.stack || e)); }
     } finally {
       state.busy = false; $('go').disabled = $('again').disabled = false;
+      if (pending) { pending = false; run(true); }
     }
   }
   function setStatus(kind, msg) { $('status').innerHTML = `<span class="badge ${kind}">${msg}</span>`; }
-  $('go').onclick = run;
-  $('again').onclick = () => { $('seed').value = (+$('seed').value || 1) + 1; run(); };
+  $('go').onclick = () => run(false);
+  $('again').onclick = () => { $('seed').value = (+$('seed').value || 1) + 1; run(false); };
   $('dl').onclick = () => {
     $('out').toBlob((blob) => {
       const a = document.createElement('a');
@@ -577,7 +676,7 @@
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     }, 'image/png');
   };
-  $('data').addEventListener('keydown', (e) => { if (e.key === 'Enter') run(); });
+  $('data').addEventListener('keydown', (e) => { if (e.key === 'Enter') run(false); });
 })();
 </script>
 </body>
