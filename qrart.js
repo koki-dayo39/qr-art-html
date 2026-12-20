@@ -391,9 +391,37 @@
       return c;
     };
     const cell = new Array(sc * sc);
+    // 消した位置合わせパターンを周りになじませる: 絵の明暗を仮の値にして、
+    // 周りのデータマスと同じくらいの割合でザラザラ（絵と逆のマス）を混ぜる
+    let isFn = L.isf;
+    if (opts.erased && opts.erasedLook !== 'raw') {
+      grid = grid.slice(); isFn = L.isf.slice();
+      const want = (x, y) => {
+        let ink = 0;
+        for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+          const o = ((y * 3 + j) * N + x * 3 + i) * 4;
+          ink += 255 - lum(hi[o], hi[o + 1], hi[o + 2]);
+        }
+        return ((ink / 9 >= opts.threshold) !== !!opts.invert) ? 1 : 0;
+      };
+      const rand = mulberry32(12345);
+      for (let p = 0; p < s * s; p++) {
+        if (!opts.erased[p]) continue;
+        const x = p % s, y = (p / s) | 0;
+        let n = 0, bad = 0;
+        for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) {
+          const xx = x + dx, yy = y + dy, q2 = yy * s + xx;
+          if (xx < 0 || yy < 0 || xx >= s || yy >= s || L.isf[q2] || opts.erased[q2]) continue;
+          n++; if (grid[q2] !== want(xx, yy)) bad++;
+        }
+        const v = want(x, y);
+        grid[p] = n && rand() < bad / n ? 1 - v : v;
+        isFn[p] = 0;
+      }
+    }
     for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
       const p = y * s + x, X0 = (x + q) * sc, Y0 = (y + q) * sc, want = grid[p] === 1;
-      if (opts.erased && opts.erased[p]) { // 消した位置合わせパターン: QRの値は気にせず絵だけ描く
+      if (opts.erased && opts.erased[p] && opts.erasedLook === 'raw') { // 消した位置合わせパターン: 絵をそのまま描く
         const sub3 = [];
         let inkSum = 0;
         for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
@@ -408,7 +436,7 @@
             : sub3[Math.min(2, (dy / sub) | 0) * 3 + Math.min(2, (dx / sub) | 0)]);
         continue;
       }
-      if (style === 'plain' || L.isf[p]) {
+      if (style === 'plain' || isFn[p]) {
         const c = want ? BLACK : WHITE;
         for (let dy = 0; dy < sc; dy++) for (let dx = 0; dx < sc; dx++) put(X0 + dx, Y0 + dy, c);
         continue;
@@ -608,7 +636,7 @@
         for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) erased[(ap[j] + dy) * s + ap[i] + dx] = 1;
       }
     }
-    const rOpts = { scale: opts.scale || 12, quiet: opts.quiet ?? 4, center, margin, invert: !!opts.invert, threshold: tOpts.threshold, fg: opts.fg, bg: opts.bg, erased: erasedCount ? erased : null };
+    const rOpts = { scale: opts.scale || 12, quiet: opts.quiet ?? 4, center, margin, invert: !!opts.invert, threshold: tOpts.threshold, fg: opts.fg, bg: opts.bg, erased: erasedCount ? erased : null, erasedLook: opts.erasedLook || 'blend' };
     let fallback = null;
     for (const r of results) {
       for (const [dm, lm] of presets) {

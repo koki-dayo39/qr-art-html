@@ -155,6 +155,10 @@
         <option value="keepBR">右下寄りの1個だけ残す</option>
         <option value="all">全部消す</option>
       </select>
+      <select id="erasedLook" style="margin-top:6px">
+        <option value="blend" selected>消した場所を周りになじませる（点々とザラザラも合わせる）</option>
+        <option value="raw">消した場所は絵をそのまま</option>
+      </select>
       <div class="hint">versionが大きいと出てくる小さい四角。データは入ってないから消しても中身は壊れないけど、斜めから撮ると読みにくくなるかも。右下寄りの1個は残すのがおすすめ。</div>
       <label class="field">絵の大きさ <span class="val" id="artScaleV"></span></label>
       <input id="artScale" type="range" min="10" max="800" value="100">
@@ -645,6 +649,7 @@
         priorityStrength: +$('prioStrength').value,
         cancelled: () => my !== runId,
         eraseAlign: $('eraseAlign').value,
+        erasedLook: $('erasedLook').value,
       });
       const c = $('out');
       c.width = res.img.width; c.height = res.img.height;
