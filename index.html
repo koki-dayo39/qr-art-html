@@ -244,6 +244,12 @@
           <div><label class="field">真ん中の点の大きさ <span class="val" id="centerV"></span>
             <span class="auto"><input type="checkbox" id="centerAuto" checked> 自動</span></label>
             <input id="center" type="range" min="25" max="100" value="45"></div>
+          <div class="full"><label class="field" for="centerColor">真ん中の点の色（カラーのとき）</label>
+            <select id="centerColor">
+              <option value="auto" selected>自動（読み取りやすさ1〜2は白黒、3以上は絵の色を残す）</option>
+              <option value="tint">絵の色を残す（点々が目立たない・きれい）</option>
+              <option value="bw">真っ白・真っ黒（読み取り重視）</option>
+            </select></div>
           <div><label class="field">濃さの余裕 <span class="val" id="marginV"></span>
             <span class="auto"><input type="checkbox" id="marginAuto" checked> 自動</span></label>
             <input id="margin" type="range" min="0" max="45" value="25"></div>
@@ -263,7 +269,7 @@
             <div class="warn" id="colorWarn"></div></div>
 
           <div><label class="field" for="scale">1マスの大きさ</label>
-            <select id="scale"><option value="6">6px</option><option value="9">9px</option><option value="12" selected>12px</option><option value="18">18px</option><option value="24">24px</option><option value="30">30px</option></select></div>
+            <select id="scale"><option value="6">6px</option><option value="9">9px</option><option value="12">12px</option><option value="18" selected>18px</option><option value="24">24px</option><option value="30">30px</option></select></div>
           <div><label class="field" for="quiet">外側の余白</label>
             <select id="quiet"><option value="2">2マス</option><option value="4" selected>4マス（規格）</option><option value="6">6マス</option><option value="8">8マス</option></select></div>
 
@@ -477,15 +483,16 @@
   }
 
   // ---------- 絵の元画像 (N×N RGBA, N = 3×モジュール数)
-  function makeHi(N) {
-    const s = N / 3;
+  function makeHi(N, sIn) {
+    const s = sIn || N / 3, ppm = N / s; // ppm: 1マスあたりのピクセル数
     const c = document.createElement('canvas'); c.width = c.height = N;
     const ctx = c.getContext('2d', { willReadFrequently: true });
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, N, N);
     const a = prepareArt(s);
     if (!a.empty) {
       const pl = applyUser(a.base, s, a.w, a.h);
-      ctx.drawImage(a.src, a.x0, a.y0, a.w, a.h, pl.x * 3, pl.y * 3, a.w * pl.r * 3, a.h * pl.r * 3);
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(a.src, a.x0, a.y0, a.w, a.h, pl.x * ppm, pl.y * ppm, a.w * pl.r * ppm, a.h * pl.r * ppm);
     }
     return ctx.getImageData(0, 0, N, N).data;
   }
@@ -681,6 +688,7 @@
         priorityStrength: +$('prioStrength').value,
         cancelled: () => my !== runId,
         eraseAlign: $('eraseAlign').value,
+        centerTint: $('centerColor').value === 'auto' ? +$('balance').value >= 3 : $('centerColor').value === 'tint',
         openCorner: $('openCorner').value,
         erasedLook: $('erasedLook').value,
       });

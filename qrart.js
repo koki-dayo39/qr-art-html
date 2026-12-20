@@ -391,6 +391,14 @@
       return c;
     };
     const cell = new Array(sc * sc);
+    const src = opts.hiFull || hi;
+    // 真ん中の点用: 黒マスは明るさ centerDark 以下、白マスは centerLight 以上に（色味は残す）
+    const strict = (c, wantDark) => {
+      const y = lum(c[0], c[1], c[2]), cd = opts.centerDark ?? 35, cl = opts.centerLight ?? 225;
+      if (wantDark && y > cd) { const k = cd / Math.max(y, 1e-3); return [c[0] * k, c[1] * k, c[2] * k]; }
+      if (!wantDark && y < cl) { const k = (255 - cl) / Math.max(255 - y, 1e-3); return c.map((v) => 255 - (255 - v) * k); }
+      return c;
+    };
     // 消した位置合わせパターンを周りになじませる: 絵の明暗を仮の値にして、
     // 周りのデータマスと同じくらいの割合でザラザラ（絵と逆のマス）を混ぜる
     let isFn = L.isf;
@@ -431,9 +439,12 @@
           sub3.push(style === 'color' ? c : dark ? BLACK : WHITE);
         }
         const plainDark = (inkSum / 9 >= opts.threshold) !== !!opts.invert;
-        for (let dy = 0; dy < sc; dy++) for (let dx = 0; dx < sc; dx++)
-          put(X0 + dx, Y0 + dy, style === 'plain' ? (plainDark ? BLACK : WHITE)
-            : sub3[Math.min(2, (dy / sub) | 0) * 3 + Math.min(2, (dx / sub) | 0)]);
+        const F2 = opts.hiFull ? s * sc : 0;
+        for (let dy = 0; dy < sc; dy++) for (let dx = 0; dx < sc; dx++) {
+          let col = sub3[Math.min(2, (dy / sub) | 0) * 3 + Math.min(2, (dx / sub) | 0)];
+          if (F2 && style === 'color') { const o = ((y * sc + dy) * F2 + x * sc + dx) * 4; col = [opts.hiFull[o], opts.hiFull[o + 1], opts.hiFull[o + 2]]; }
+          put(X0 + dx, Y0 + dy, style === 'plain' ? (plainDark ? BLACK : WHITE) : col);
+        }
         continue;
       }
       if (style === 'plain' || isFn[p]) {
@@ -441,19 +452,27 @@
         for (let dy = 0; dy < sc; dy++) for (let dx = 0; dx < sc; dx++) put(X0 + dx, Y0 + dy, c);
         continue;
       }
-      // 3×3 のサブセル色
-      const subc = [];
-      for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
-        const o = ((y * 3 + j) * N + x * 3 + i) * 4;
-        let c = [hi[o], hi[o + 1], hi[o + 2]];
+      // まわりの色: hiFull（出力と同じ解像度の絵）があればピクセルごと、なければ 3×3 のサブセル
+      const F = opts.hiFull ? s * sc : 0;
+      const pix = (dx, dy) => {
+        let o;
+        if (F) o = ((y * sc + dy) * F + x * sc + dx) * 4;
+        else o = ((y * 3 + Math.min(2, (dy / sub) | 0)) * N + x * 3 + Math.min(2, (dx / sub) | 0)) * 4;
+        return [src[o], src[o + 1], src[o + 2]];
+      };
+      const center = new Array(sc * sc);
+      for (let dy = 0; dy < sc; dy++) for (let dx = 0; dx < sc; dx++) {
+        const c0 = pix(dx, dy), i = dy * sc + dx;
         if (style === 'bw') {
-          const dark = (255 - lum(c[0], c[1], c[2]) >= opts.threshold) !== !!opts.invert;
-          c = dark ? BLACK : WHITE;
-        } else c = adjust(c, want);
-        subc.push(c);
+          const dark = (255 - lum(c0[0], c0[1], c0[2]) >= opts.threshold) !== !!opts.invert;
+          cell[i] = dark ? BLACK : WHITE;
+          center[i] = want ? BLACK : WHITE;
+        } else {
+          cell[i] = adjust(c0, want);
+          // 真ん中の点: 絵の色を残しつつ、明るさだけもっと強く寄せる（tint）か、白黒にする
+          center[i] = opts.centerTint ? strict(c0, want) : want ? BLACK : WHITE;
+        }
       }
-      for (let dy = 0; dy < sc; dy++) for (let dx = 0; dx < sc; dx++)
-        cell[dy * sc + dx] = subc[Math.min(2, (dy / sub) | 0) * 3 + Math.min(2, (dx / sub) | 0)];
       // 平均の暗さが 0.5±margin を超えるまで中心を広げる（ボケても読めるように）
       let c = cMin, c0;
       for (;;) {
@@ -461,7 +480,7 @@
         let dark = 0;
         for (let dy = 0; dy < sc; dy++) for (let dx = 0; dx < sc; dx++) {
           const inC = dx >= c0 && dx < c0 + c && dy >= c0 && dy < c0 + c;
-          const col = inC ? (want ? BLACK : WHITE) : cell[dy * sc + dx];
+          const col = inC ? center[dy * sc + dx] : cell[dy * sc + dx];
           dark += 1 - lum(col[0], col[1], col[2]) / 255;
         }
         dark /= sc * sc;
@@ -470,7 +489,7 @@
       }
       for (let dy = 0; dy < sc; dy++) for (let dx = 0; dx < sc; dx++) {
         const inC = dx >= c0 && dx < c0 + c && dy >= c0 && dy < c0 + c;
-        put(X0 + dx, Y0 + dy, inC ? (want ? BLACK : WHITE) : cell[dy * sc + dx]);
+        put(X0 + dx, Y0 + dy, inC ? center[dy * sc + dx] : cell[dy * sc + dx]);
       }
     }
     return { width: n, height: n, data };
@@ -605,7 +624,10 @@
     await tick();
     // 空ける角を変えるときは、QRを回す代わりに「絵を逆に回して」作って、最後に出来上がりを回す
     const rot = OPEN_CORNER[opts.openCorner || 'br'] || 0;
-    const hi = rotateRGBA(opts.makeHi(s * 3), s * 3, 4 - rot);
+    const hi = rotateRGBA(opts.makeHi(s * 3, s), s * 3, 4 - rot);
+    const scale = opts.scale || 12;
+    // 出力と同じ解像度の絵（まわりのマスをピクセル単位で描く用）
+    const hiFull = opts.style !== 'plain' && opts.fullRes !== false ? rotateRGBA(opts.makeHi(s * scale, s), s * scale, 4 - rot) : null;
     const toView = (u, v) => { for (let i = 0; i < rot; i++) { const t = u; u = 1 - v; v = t; } return [u, v]; };
     const rng = mulberry32(opts.seed || 1);
     const tOpts = { threshold: opts.threshold ?? 128, invert: opts.style === 'color' ? false : !!opts.invert, priority: opts.priority || 'edge' };
@@ -655,7 +677,7 @@
         for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) erased[(ap[j] + dy) * s + ap[i] + dx] = 1;
       }
     }
-    const rOpts = { scale: opts.scale || 12, quiet: opts.quiet ?? 4, center, margin, invert: !!opts.invert, threshold: tOpts.threshold, fg: opts.fg, bg: opts.bg, erased: erasedCount ? erased : null, erasedLook: opts.erasedLook || 'blend' };
+    const rOpts = { hiFull, centerTint: opts.centerTint ?? true, scale, quiet: opts.quiet ?? 4, center, margin, invert: !!opts.invert, threshold: tOpts.threshold, fg: opts.fg, bg: opts.bg, erased: erasedCount ? erased : null, erasedLook: opts.erasedLook || 'blend' };
     let fallback = null;
     for (const r of results) {
       for (const [dm, lm] of presets) {
