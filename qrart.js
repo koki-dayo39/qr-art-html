@@ -563,6 +563,22 @@
 
   const sleep = () => new Promise((r) => setTimeout(r, 0));
 
+  // n×n の RGBA を時計回りに 90°×k 回す
+  function rotateRGBA(data, n, k) {
+    k = ((k % 4) + 4) % 4;
+    if (!k) return data;
+    const out = new Uint8ClampedArray(data.length);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      let X = x, Y = y;
+      for (let i = 0; i < k; i++) { const t = X; X = n - 1 - Y; Y = t; }
+      const o = (y * n + x) * 4, d = (Y * n + X) * 4;
+      out[d] = data[o]; out[d + 1] = data[o + 1]; out[d + 2] = data[o + 2]; out[d + 3] = data[o + 3];
+    }
+    return out;
+  }
+  // 空ける角 → QRを時計回りに何回まわすか（ふつうのQRは右下が空いてる）
+  const OPEN_CORNER = { br: 0, bl: 1, tl: 2, tr: 3 };
+
   /**
    * opts:
    *  data(string), makeHi(N)→RGBA(N×N), style('color'|'bw'|'plain'), balance(1-5),
@@ -587,7 +603,10 @@
     const s = q.L.size;
     log(`version ${q.ver}-${ecl}（${s}×${s}マス）自由ビット ${q.freeBits}`);
     await tick();
-    const hi = opts.makeHi(s * 3);
+    // 空ける角を変えるときは、QRを回す代わりに「絵を逆に回して」作って、最後に出来上がりを回す
+    const rot = OPEN_CORNER[opts.openCorner || 'br'] || 0;
+    const hi = rotateRGBA(opts.makeHi(s * 3), s * 3, 4 - rot);
+    const toView = (u, v) => { for (let i = 0; i < rot; i++) { const t = u; u = 1 - v; v = t; } return [u, v]; };
     const rng = mulberry32(opts.seed || 1);
     const tOpts = { threshold: opts.threshold ?? 128, invert: opts.style === 'color' ? false : !!opts.invert, priority: opts.priority || 'edge' };
     // priorityMap(u, v) → 0〜1（QRの範囲を 0〜1 にした座標で、なぞった濃さ）
@@ -597,7 +616,7 @@
       tOpts.boost = new Float32Array(s * s).fill(1);
       boosted = new Uint8Array(s * s);
       for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
-        const v = opts.priorityMap((x + 0.5) / s, (y + 0.5) / s);
+        const v = opts.priorityMap(...toView((x + 0.5) / s, (y + 0.5) / s));
         if (v > 0.05) { tOpts.boost[y * s + x] = 1 + k * v; boosted[y * s + x] = 1; }
       }
     }
@@ -641,6 +660,7 @@
     for (const r of results) {
       for (const [dm, lm] of presets) {
         const img = renderImage(r.grid, q.L, hi, opts.style, { ...rOpts, darkMax: dm, lightMin: lm });
+        img.data = rotateRGBA(img.data, img.width, rot);
         const info = { version: q.ver, ecl, size: s, mask: r.mask, score: r.score, plain: r.plain, miss: r.miss, forced: r.forced, darkMax: dm, lightMin: lm, budget, center, margin, prioScore: prioScore(r.grid), erasedAlign: erasedCount };
         if (!fallback) fallback = { img, info, check: null };
         if (!opts.decode || opts.robust === 'off') return { img, info, check: null };
@@ -654,7 +674,7 @@
     return fallback;
   }
 
-  const api = { ArtQR, Layout, makeTarget, renderImage, robustCheck, generate, chooseVersion, mulberry32, BALANCE, COLOR_PRESETS };
+  const api = { OPEN_CORNER, rotateRGBA, ArtQR, Layout, makeTarget, renderImage, robustCheck, generate, chooseVersion, mulberry32, BALANCE, COLOR_PRESETS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.QRArt = api;
 })(typeof self !== 'undefined' ? self : this);

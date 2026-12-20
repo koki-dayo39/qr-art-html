@@ -148,18 +148,27 @@
         <div><label class="field" for="avoidMargin">四角とのすき間</label>
           <select id="avoidMargin"><option value="0">0マス</option><option value="1" selected>1マス</option><option value="2">2マス</option><option value="3">3マス</option></select></div>
       </div>
+      <label class="field">角の大きい四角を置かない角</label>
+      <div class="seg" id="cornerSeg">
+        <button type="button" data-c="tl">↖ 左上</button>
+        <button type="button" data-c="tr">↗ 右上</button>
+        <button type="button" data-c="bl">↙ 左下</button>
+        <button type="button" data-c="br" class="on">↘ 右下</button>
+      </div>
+      <input type="hidden" id="openCorner" value="br">
+      <div class="hint">ふつうのQRは右下が空いてる。絵の大事な部分がある角を空けると、そこに四角がかぶらないよ（QRを丸ごと回すだけだから、読み取りやすさは変わらない）。</div>
       <label class="field" for="eraseAlign">小さい四角（位置合わせ）</label>
       <select id="eraseAlign">
         <option value="none" selected>消さない</option>
         <option value="center">真ん中のだけ消す</option>
-        <option value="keepBR">右下寄りの1個だけ残す</option>
+        <option value="keepBR">空いてる角寄りの1個だけ残す</option>
         <option value="all">全部消す</option>
       </select>
       <select id="erasedLook" style="margin-top:6px">
         <option value="blend" selected>消した場所を周りになじませる（点々とザラザラも合わせる）</option>
         <option value="raw">消した場所は絵をそのまま</option>
       </select>
-      <div class="hint">versionが大きいと出てくる小さい四角。データは入ってないから消しても中身は壊れないけど、斜めから撮ると読みにくくなるかも。右下寄りの1個は残すのがおすすめ。</div>
+      <div class="hint">versionが大きいと出てくる小さい四角。データは入ってないから消しても中身は壊れないけど、斜めから撮ると読みにくくなるかも。空いてる角寄りの1個は残すのがおすすめ。</div>
       <label class="field">絵の大きさ <span class="val" id="artScaleV"></span></label>
       <input id="artScale" type="range" min="10" max="800" value="100">
       <div class="hint">③のパネルでドラッグすると移動、ピンチやホイールでも大きさを変えられるよ。</div>
@@ -357,7 +366,7 @@
     if (mode === 'full') return center(Math.min(s / w, s / h));
     const Z = 8 + +$('avoidMargin').value; // ファインダー7 + 区切り1 + すき間
     const pts = [];
-    for (const [zx, zy] of [[0, 0], [s - Z, 0], [0, s - Z]])
+    for (const [zx, zy] of finderCorners(s, Z))
       for (let a = 0; a < Z; a += 0.5) for (let b = 0; b < Z; b += 0.5) pts.push([zx + a + 0.25, zy + b + 0.25]);
     const clear = (x, y, r) => {
       const ww = w * r, hh = h * r;
@@ -384,6 +393,12 @@
     return best || center(Math.min(s / w, s / h) * 0.5);
   }
 
+  // ---------- 角の大きい四角（ファインダー）がある3つの角。 s=QRのマス数、Z=1つの大きさ
+  function finderCorners(s, Z) {
+    const all = { tl: [0, 0], tr: [s - Z, 0], bl: [0, s - Z], br: [s - Z, s - Z] };
+    return Object.entries(all).filter(([k]) => k !== $('openCorner').value).map(([, v]) => v);
+  }
+
   // ---------- 絵の位置とサイズ（自分で動かしたぶん）
   const place = { dx: 0, dy: 0 }; // QRの幅に対する割合
   function applyUser(base, s, w, h) {
@@ -396,7 +411,7 @@
   let artCache = { key: null };
   function prepareArt(s) {
     const key = JSON.stringify([state.src, state.imageId, $('emoji').value, $('text').value, $('font').value, $('weight').value,
-      $('lineHeight').value, style(), $('textColor').value, $('fit').value, $('layout').value, $('avoidMargin').value, s]);
+      $('lineHeight').value, style(), $('textColor').value, $('fit').value, $('layout').value, $('avoidMargin').value, $('openCorner').value, s]);
     if (artCache.key === key) return artCache;
     let src, isInk, trim = true;
     if (state.src === 'image') {
@@ -484,7 +499,7 @@
       // QRの決まった模様（角の大きい四角）の場所
       const f = (7 / size) * W;
       cx.fillStyle = 'rgba(0,0,0,.28)';
-      if (bgMode !== 'qr' || !qr) for (const [x, y] of [[0, 0], [W - f, 0], [0, W - f]]) cx.fillRect(x, y, f, f);
+      if (bgMode !== 'qr' || !qr) for (const [x, y] of finderCorners(W, f)) cx.fillRect(x, y, f, f);
       for (let i = 0; i < PM * PM; i++) {
         od.data[i * 4] = 232; od.data[i * 4 + 1] = 89; od.data[i * 4 + 2] = 12; od.data[i * 4 + 3] = map[i] * 150;
       }
@@ -608,6 +623,12 @@
   $('srcSeg').addEventListener('click', () => { paint.refresh(); scheduleLive(); });
   $('emojiRow').addEventListener('click', () => { paint.refresh(); scheduleLive(); });
   $('live').addEventListener('change', scheduleLive);
+  $('cornerSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    $('openCorner').value = b.dataset.c;
+    for (const x of $('cornerSeg').children) x.classList.toggle('on', x === b);
+    paint.refresh(); scheduleLive();
+  });
   setTimeout(() => { paint.refresh(37); scheduleLive(); }, 300);
 
   // ---------- 生成
@@ -649,6 +670,7 @@
         priorityStrength: +$('prioStrength').value,
         cancelled: () => my !== runId,
         eraseAlign: $('eraseAlign').value,
+        openCorner: $('openCorner').value,
         erasedLook: $('erasedLook').value,
       });
       const c = $('out');
