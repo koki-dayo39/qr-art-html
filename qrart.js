@@ -393,6 +393,21 @@
     const cell = new Array(sc * sc);
     for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
       const p = y * s + x, X0 = (x + q) * sc, Y0 = (y + q) * sc, want = grid[p] === 1;
+      if (opts.erased && opts.erased[p]) { // 消した位置合わせパターン: QRの値は気にせず絵だけ描く
+        const sub3 = [];
+        let inkSum = 0;
+        for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+          const o = ((y * 3 + j) * N + x * 3 + i) * 4, c = [hi[o], hi[o + 1], hi[o + 2]];
+          const dark = (255 - lum(c[0], c[1], c[2]) >= opts.threshold) !== !!opts.invert;
+          inkSum += 255 - lum(c[0], c[1], c[2]);
+          sub3.push(style === 'color' ? c : dark ? BLACK : WHITE);
+        }
+        const plainDark = (inkSum / 9 >= opts.threshold) !== !!opts.invert;
+        for (let dy = 0; dy < sc; dy++) for (let dx = 0; dx < sc; dx++)
+          put(X0 + dx, Y0 + dy, style === 'plain' ? (plainDark ? BLACK : WHITE)
+            : sub3[Math.min(2, (dy / sub) | 0) * 3 + Math.min(2, (dx / sub) | 0)]);
+        continue;
+      }
       if (style === 'plain' || L.isf[p]) {
         const c = want ? BLACK : WHITE;
         for (let dy = 0; dy < sc; dy++) for (let dx = 0; dx < sc; dx++) put(X0 + dx, Y0 + dy, c);
@@ -579,12 +594,26 @@
     const presets = opts.style === 'color'
       ? (opts.darkMax != null ? [[opts.darkMax, opts.lightMin]] : COLOR_PRESETS.slice(bal.presetStart))
       : [[95, 175]];
-    const rOpts = { scale: opts.scale || 12, quiet: opts.quiet ?? 4, center, margin, invert: !!opts.invert, threshold: tOpts.threshold, fg: opts.fg, bg: opts.bg };
+    // 小さい四角（位置合わせパターン）を消す: 'center'=外周以外 / 'keepBR'=右下寄りの1個以外 / 'all'
+    const erased = new Uint8Array(s * s);
+    let erasedCount = 0;
+    if (opts.eraseAlign && opts.eraseAlign !== 'none') {
+      const ap = alignPositions(q.ver), n = ap.length;
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+        if ((i === 0 && j === 0) || (i === 0 && j === n - 1) || (i === n - 1 && j === 0)) continue; // ファインダーの場所
+        const edge = i === 0 || j === 0 || i === n - 1 || j === n - 1, br = i === n - 1 && j === n - 1;
+        const go = opts.eraseAlign === 'all' || (opts.eraseAlign === 'keepBR' && !br) || (opts.eraseAlign === 'center' && !edge);
+        if (!go) continue;
+        erasedCount++;
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) erased[(ap[j] + dy) * s + ap[i] + dx] = 1;
+      }
+    }
+    const rOpts = { scale: opts.scale || 12, quiet: opts.quiet ?? 4, center, margin, invert: !!opts.invert, threshold: tOpts.threshold, fg: opts.fg, bg: opts.bg, erased: erasedCount ? erased : null };
     let fallback = null;
     for (const r of results) {
       for (const [dm, lm] of presets) {
         const img = renderImage(r.grid, q.L, hi, opts.style, { ...rOpts, darkMax: dm, lightMin: lm });
-        const info = { version: q.ver, ecl, size: s, mask: r.mask, score: r.score, plain: r.plain, miss: r.miss, forced: r.forced, darkMax: dm, lightMin: lm, budget, center, margin, prioScore: prioScore(r.grid) };
+        const info = { version: q.ver, ecl, size: s, mask: r.mask, score: r.score, plain: r.plain, miss: r.miss, forced: r.forced, darkMax: dm, lightMin: lm, budget, center, margin, prioScore: prioScore(r.grid), erasedAlign: erasedCount };
         if (!fallback) fallback = { img, info, check: null };
         if (!opts.decode || opts.robust === 'off') return { img, info, check: null };
         const check = robustCheck(img, rOpts.scale, s, opts.decode, opts.data, opts.robust !== 'basic');

@@ -148,6 +148,14 @@
         <div><label class="field" for="avoidMargin">四角とのすき間</label>
           <select id="avoidMargin"><option value="0">0マス</option><option value="1" selected>1マス</option><option value="2">2マス</option><option value="3">3マス</option></select></div>
       </div>
+      <label class="field" for="eraseAlign">小さい四角（位置合わせ）</label>
+      <select id="eraseAlign">
+        <option value="none" selected>消さない</option>
+        <option value="center">真ん中のだけ消す</option>
+        <option value="keepBR">右下寄りの1個だけ残す</option>
+        <option value="all">全部消す</option>
+      </select>
+      <div class="hint">versionが大きいと出てくる小さい四角。データは入ってないから消しても中身は壊れないけど、斜めから撮ると読みにくくなるかも。右下寄りの1個は残すのがおすすめ。</div>
       <label class="field">絵の大きさ <span class="val" id="artScaleV"></span></label>
       <input id="artScale" type="range" min="10" max="800" value="100">
       <div class="hint">③のパネルでドラッグすると移動、ピンチやホイールでも大きさを変えられるよ。</div>
@@ -636,6 +644,7 @@
         priorityMap: paint.used() ? paint.at : null,
         priorityStrength: +$('prioStrength').value,
         cancelled: () => my !== runId,
+        eraseAlign: $('eraseAlign').value,
       });
       const c = $('out');
       c.width = res.img.width; c.height = res.img.height;
@@ -656,6 +665,7 @@
       if (halftone) rows.push(['真ん中の点', `${Math.round(i.center * 100)}%（濃さの余裕 ±${Math.round(i.margin * 100)}%）`]);
       if (st === 'color') rows.push(['明るさ制限', `${i.darkMax} / ${i.lightMin}`]);
       if (i.prioScore != null) rows.push(['なぞった所の一致率', (i.prioScore * 100).toFixed(1) + '%']);
+      if (i.erasedAlign) rows.push(['消した小さい四角', i.erasedAlign + '個']);
       paint.refresh(i.size);
       paint.setQR(res.img, { size: i.size, quiet: +$('quiet').value });
       $('info').innerHTML = rows.map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('');
