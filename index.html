@@ -7,11 +7,20 @@
 <link rel="icon" href="data:,">
 <meta name="description" content="QRコードの模様で文字・絵文字・画像を描く。ちゃんと読み取れるQRアートをブラウザだけで生成。">
 <style>
+  /* ライト / ダーク: OSの設定に合わせる（data-theme="light|dark" が付いていればそちらを優先） */
   :root {
-    --bg: #f6f5f2; --card: #fff; --ink: #1d1d1f; --sub: #6b6b70; --line: #e4e2dc;
-    --accent: #e8590c; --accent-soft: #fff1e8; --ok: #2b8a3e; --ng: #c92a2a;
+    color-scheme: light dark;
+    --bg: light-dark(#f6f5f2, #121214); --card: light-dark(#fff, #1c1c20); --field: light-dark(#fff, #26262b);
+    --ink: light-dark(#1d1d1f, #ececf0); --sub: light-dark(#6b6b70, #a2a2aa); --line: light-dark(#e4e2dc, #34343b);
+    --accent: light-dark(#e8590c, #ff8a3d); --accent-soft: light-dark(#fff1e8, #3a2216); --on-accent: light-dark(#fff, #1a0d05);
+    --ok: light-dark(#2b8a3e, #69db7c); --ok-soft: light-dark(#ebfbee, #16301d);
+    --ng: light-dark(#c92a2a, #ff8787); --ng-soft: light-dark(#fff5f5, #3a1a1a);
+    --check1: light-dark(#f1f0ec, #2a2a30); --check2: light-dark(#fff, #222227);
+    --shadow: light-dark(rgba(0,0,0,.08), rgba(0,0,0,.5));
     --r: 14px;
   }
+  :root[data-theme=light] { color-scheme: light; }
+  :root[data-theme=dark] { color-scheme: dark; }
   * { box-sizing: border-box; }
   body {
     margin: 0; background: var(--bg); color: var(--ink);
@@ -32,7 +41,7 @@
   label.field { display: block; margin: 12px 0 4px; font-size: 14px; font-weight: 600; }
   .hint { color: var(--sub); font-size: 12px; margin-top: 4px; }
   input[type=text], textarea, select, input[type=number] {
-    width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink);
+    width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); color: var(--ink);
   }
   textarea { resize: vertical; min-height: 44px; }
   input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
@@ -40,10 +49,10 @@
   .seg button {
     flex: 1; border: 0; background: transparent; padding: 9px 4px; border-radius: 9px; font: inherit; font-size: 14px; color: var(--sub); cursor: pointer;
   }
-  .seg button.on { background: #fff; color: var(--ink); font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .seg button.on { background: var(--card); color: var(--ink); font-weight: 700; box-shadow: 0 1px 3px var(--shadow); }
   .pane { display: none; } .pane.on { display: block; }
   .emoji-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-  .emoji-row button { font-size: 22px; border: 1px solid var(--line); background: #fff; border-radius: 10px; width: 44px; height: 44px; cursor: pointer; }
+  .emoji-row button { font-size: 22px; border: 1px solid var(--line); background: var(--field); border-radius: 10px; width: 44px; height: 44px; cursor: pointer; }
   .styles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .styles label { border: 1.5px solid var(--line); border-radius: 12px; padding: 10px; cursor: pointer; font-size: 13px; }
   .styles input { display: none; }
@@ -58,15 +67,17 @@
   .btn {
     border: 0; border-radius: 12px; padding: 13px 16px; font: inherit; font-weight: 700; cursor: pointer; font-size: 15px;
   }
-  .btn.main { background: var(--accent); color: #fff; flex: 2; }
+  .btn.main { background: var(--accent); color: var(--on-accent); flex: 2; }
   .btn.sub { background: var(--bg); color: var(--ink); flex: 1; border: 1px solid var(--line); }
   .btn:disabled { opacity: .5; cursor: wait; }
-  .paint-wrap { position: relative; border-radius: 12px; overflow: hidden; background: #fff; border: 1px solid var(--line); }
+  .paint-wrap { position: relative; border-radius: 12px; overflow: hidden; background: var(--field); border: 1px solid var(--line); }
   canvas#paint { display: block; width: 100%; height: auto; aspect-ratio: 1; touch-action: none; cursor: crosshair; }
   .tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-  .tools button { border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 8px 12px; font: inherit; font-size: 13px; cursor: pointer; min-height: 40px; }
+  .tools button { border: 1px solid var(--line); background: var(--field); color: var(--ink); border-radius: 10px; padding: 8px 12px; font: inherit; font-size: 13px; cursor: pointer; min-height: 40px; }
   .tools button.on { background: var(--accent-soft); border-color: var(--accent); font-weight: 700; }
   details { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .styles label, .seg button, .tools button, .emoji-row button, summary { color: inherit; }
+  .seg button { color: var(--sub); }
   summary { cursor: pointer; font-weight: 700; font-size: 14px; padding: 4px 0; }
   .adv { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
   @media (max-width: 480px) { .adv { grid-template-columns: 1fr; } .styles { grid-template-columns: 1fr; } }
@@ -75,14 +86,14 @@
   .val { font-variant-numeric: tabular-nums; color: var(--accent); font-weight: 700; margin-left: 4px; }
   .preview { position: sticky; top: 12px; }
   .canvas-wrap {
-    background: repeating-conic-gradient(#f1f0ec 0 25%, #fff 0 50%) 0 0 / 20px 20px;
+    background: repeating-conic-gradient(var(--check1) 0 25%, var(--check2) 0 50%) 0 0 / 20px 20px;
     border-radius: 12px; display: flex; align-items: center; justify-content: center; aspect-ratio: 1; overflow: hidden;
   }
   canvas#out { width: 100%; height: auto; image-rendering: pixelated; display: none; }
   .placeholder { color: var(--sub); font-size: 14px; text-align: center; padding: 20px; }
   .status { margin-top: 12px; font-size: 14px; }
   .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; }
-  .badge.ok { background: #ebfbee; color: var(--ok); } .badge.ng { background: #fff5f5; color: var(--ng); } .badge.wait { background: var(--bg); color: var(--sub); }
+  .badge.ok { background: var(--ok-soft); color: var(--ok); } .badge.ng { background: var(--ng-soft); color: var(--ng); } .badge.wait { background: var(--bg); color: var(--sub); }
   .info { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 13px; color: var(--sub); margin-top: 8px; }
   .info b { color: var(--ink); font-weight: 600; }
   pre#log { background: var(--bg); border-radius: 10px; padding: 10px; font-size: 12px; max-height: 160px; overflow: auto; white-space: pre-wrap; margin: 8px 0 0; }
