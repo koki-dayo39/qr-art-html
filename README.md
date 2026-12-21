@@ -8,7 +8,7 @@ QRコードの模様そのもので、文字・絵文字・画像を描くジェ
 ## デモ
 
 <p align="center">
-  <img src="docs/demo.png" alt="イラストを描いたQRアートのデモ" width="320">
+  <img src="docs/demo.webp" alt="イラストを描いたQRアートのデモ" width="320">
 </p>
 
 イラストを全面に描いたカラー・ハーフトーンのQR。スマホで読み取ると `https://github.com/koki-dayo39` に飛ぶよ。
