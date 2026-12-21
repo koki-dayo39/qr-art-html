@@ -19,7 +19,7 @@ QRコードの模様そのもので、文字・絵文字・画像を描くジェ
   <img src="docs/demo-max.webp" alt="細かいversionでイラストを描いた最強版のQRアート" width="480">
 </p>
 
-versionをぐっと上げて（version 37 前後・165×165マスくらい）、マスを細かくして描いた最強画質版。読み取ると `https://github.com/koki-dayo39/qr-art-html` に飛ぶよ。
+versionをぐっと上げて（version 40 ・177×177マス）、マスを細かくして描いた最強画質版。読み取ると `https://github.com/koki-dayo39/qr-art-html` に飛ぶよ。
 
 > [!WARNING]
 > - **読み取れるリーダーは限られるよ。** マスがすごく細かいから、カメラアプリやQRリーダーによっては読めない。
